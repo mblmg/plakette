@@ -18,7 +18,10 @@ npx -y @wp-playground/cli@latest server --port=$PORT --php=$PHPV --workers=2 --l
 SERVER=$!
 stop() { pkill -P $SERVER 2>/dev/null; kill $SERVER 2>/dev/null; ps -eo pid,args | awk '/wp-playground-cli server --port='$PORT'/ && !/awk/ {print $1}' | xargs -r kill 2>/dev/null; }
 trap stop EXIT
-for i in $(seq 1 120); do [ "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:$PORT/)" = "200" ] && break; sleep 2; done
+# Newer Playground CLIs answer the first request with a 302 that sets the --login cookie: keep a cookie jar.
+JAR=$OUT/cookies.txt; rm -f "$JAR"
+curl() { command curl -c "$JAR" -b "$JAR" "$@"; }
+for i in $(seq 1 120); do [ "$(curl -s -L -o /dev/null -w "%{http_code}" http://127.0.0.1:$PORT/)" = "200" ] && break; sleep 2; done
 U=http://127.0.0.1:$PORT/plk-tests
 curl -s $U/seed.php
 curl -s $U/tools/pagetext.php | tee "$OUT/pagetext.txt"

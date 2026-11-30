@@ -383,7 +383,7 @@ class Plakette_Breakdance {
 		self::visit(
 			$post->ID,
 			function ( $node ) use ( &$lines ) {
-				$media = (bool) preg_match( '/video|embed|iframe|audio|map|vimeo|youtube|spotify|soundcloud|calendly/i', self::type_of( $node ) );
+				$media = (bool) preg_match( '/video|embed|iframe|audio|map|vimeo|youtube|spotify|soundcloud|buzzsprout|calendly/i', self::type_of( $node ) );
 				if ( $media && false !== strpos( self::type_of( $node ), 'googlemap' ) ) {
 					$lines[] = 'https://www.google.com/maps/embed';
 				}

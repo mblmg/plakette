@@ -52,6 +52,7 @@ class Plakette_Performance {
 		'bsky.app'        => 'Bluesky',
 		'spotify.com'     => 'Spotify',
 		'soundcloud.com'  => 'SoundCloud',
+		'buzzsprout.com'  => 'Buzzsprout',
 	);
 
 	/** Placeholder labels that do not name a link (Breakdance "Social Icons" writes aria-label="custom"). */

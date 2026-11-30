@@ -174,6 +174,16 @@ class Plakette_Services {
 				'consent'  => true,
 				'aliases'  => array( 'SoundCloud' ),
 			),
+			'buzzsprout' => array(
+				'name'     => 'Buzzsprout',
+				'category' => 'media',
+				'hosts'    => array( 'buzzsprout.com' ),
+				'patterns' => array(),
+				'provider' => 'Higher Pixels, Inc. (Buzzsprout), Jacksonville, Florida, USA',
+				'policy'   => 'Auf dieser Website sind Podcast-Folgen über den Player von Buzzsprout eingebettet. Der Player wird erst geladen, wenn Sie dies durch einen Klick erlauben; erst dann werden Daten (u. a. Ihre IP-Adresse) an Buzzsprout in den USA übertragen. Rechtsgrundlage ist Ihre Einwilligung (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG).',
+				'consent'  => true,
+				'aliases'  => array( 'Buzzsprout' ),
+			),
 			'instagram' => array(
 				'name'     => 'Instagram',
 				'category' => 'media',

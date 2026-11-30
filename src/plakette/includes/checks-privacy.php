@@ -81,6 +81,15 @@ abstract class Plakette_Privacy_Check extends Plakette_Check {
 					}
 				}
 			}
+			// Players that a script writes into the page (Buzzsprout).
+			if ( preg_match_all( '#<script\b[^>]*>#i', $c, $m ) ) {
+				foreach ( $m[0] as $tag ) {
+					$player = Plakette_Embeds::script_player( Plakette_Html::attr( $tag, 'src' ) );
+					if ( $player && ! Plakette_Services::is_held_back( $tag ) ) {
+						$urls[] = $player['src'];
+					}
+				}
+			}
 			if ( preg_match_all( '#<!--\s*wp:(?:core-)?embed\b[^>]*"url"\s*:\s*"([^"]+)"#i', $c, $m ) ) {
 				$urls = array_merge( $urls, array_map( 'stripslashes', $m[1] ) );
 			}
@@ -265,7 +274,7 @@ class Plakette_Check_Privacy_Embeds extends Plakette_Privacy_Check {
 	public $problem   = 'Videos oder Karten senden Daten, bevor jemand klickt';
 	public $explain   = 'Ein eingebettetes YouTube-Video oder eine Google-Karte meldet sich schon beim Öffnen der Seite bei Google – mit IP-Adresse und oft mit Cookies. Das ist ohne Einwilligung nicht erlaubt. Eine Zwei-Klick-Lösung zeigt stattdessen einen Platzhalter; erst ein Klick lädt den Inhalt. Nebenbei wird die Seite deutlich schneller.';
 	public $fix_label = 'Zwei-Klick-Lösung einschalten';
-	public $fix_does  = 'Ersetzt eingebettete Videos, Karten und Player (YouTube, Vimeo, Google Maps, OpenStreetMap, Spotify, SoundCloud, Calendly …) durch einen gleich großen Platzhalter mit Hinweis und Knopf „laden“. YouTube läuft danach im erweiterten Datenschutzmodus (youtube-nocookie.com). Deine Beiträge selbst werden nicht verändert.';
+	public $fix_does  = 'Ersetzt eingebettete Videos, Karten und Player (YouTube, Vimeo, Google Maps, OpenStreetMap, Spotify, SoundCloud, Buzzsprout, Calendly …) durch einen gleich großen Platzhalter mit Hinweis und Knopf „laden“. YouTube läuft danach im erweiterten Datenschutzmodus (youtube-nocookie.com). Deine Beiträge selbst werden nicht verändert.';
 	public $risk      = 'safe';
 
 	public function run( Plakette_Context $ctx ) {
@@ -565,7 +574,7 @@ class Plakette_Privacy_Evidence {
 		if ( ! $s ) {
 			return array( 'advice' => '', 'avoidable' => false );
 		}
-		if ( 'media' === $s['category'] && in_array( $id, array( 'youtube', 'vimeo', 'google-maps', 'openstreetmap', 'spotify', 'soundcloud', 'calendly' ), true ) ) {
+		if ( 'media' === $s['category'] && in_array( $id, array( 'youtube', 'vimeo', 'google-maps', 'openstreetmap', 'spotify', 'soundcloud', 'buzzsprout', 'calendly' ), true ) ) {
 			$sub = '';
 			if ( 'google-maps' === $id ) {
 				$sub = __( 'Alternative ohne Klick: ein Bild der Karte mit Link „Route in Google Maps öffnen“.', 'plakette' );

@@ -6,6 +6,8 @@
  *                 The iframe stays in the page without src (data-plakette-src); assets/consent.js loads it on click
  *                 or automatically once the visitor accepted the category "media". youtube.com → youtube-nocookie.com.
  *                 YouTube thumbnails are downloaded once on the server (uploads/plakette-embeds/), never by visitors.
+ *                 Script players that only write an iframe (Buzzsprout) are turned into that iframe on the server first,
+ *                 so the visitor's browser does not load the provider's script before the click.
  *  local_avatars  Generated initials avatars (SVG in uploads/plakette-avatars/) instead of Gravatar.
  *  comment_ip     New comments store a shortened IP address (IPv4: last octet 0, IPv6: first three groups).
  *  comment_note   Privacy notice with a link to the privacy policy above the comment form's submit button.
@@ -57,6 +59,9 @@ class Plakette_Embeds {
 	}
 
 	public static function transform( $html ) {
+		if ( false !== stripos( $html, 'buzzsprout.com' ) ) {
+			$html = self::script_players( $html );
+		}
 		if ( false === stripos( $html, '<iframe' ) ) {
 			return $html;
 		}
@@ -75,6 +80,62 @@ class Plakette_Embeds {
 			$html = Plakette_Consent::assets( $html );
 		}
 		return $html;
+	}
+
+	/**
+	 * Iframe behind a script player, or null. Buzzsprout's loader (buzzsprout.com/<podcast>[/episodes]/<episode>.js
+	 * ?container_id=…&player=small|large) only writes <iframe src="same path without .js?client_source=…_player&iframe=true">.
+	 *
+	 * @return array|null [ 'src' => iframe URL, 'height' => px, 'title' => text ]
+	 */
+	public static function script_player( $src ) {
+		$src = html_entity_decode( (string) $src, ENT_QUOTES, 'UTF-8' );
+		if ( 0 === strpos( $src, '//' ) ) {
+			$src = 'https:' . $src;
+		}
+		if ( ! preg_match( '#^https?://(?:www\.)?buzzsprout\.com/(\d+(?:/[A-Za-z0-9_-]+)*)\.js(?:\?([^\#]*))?$#i', $src, $m ) ) {
+			return null;
+		}
+		$q = array();
+		parse_str( isset( $m[2] ) ? $m[2] : '', $q );
+		$large = isset( $q['player'] ) && 'large' === $q['player'];
+		return array(
+			'src'    => 'https://www.buzzsprout.com/' . $m[1] . '?client_source=' . ( $large ? 'large' : 'small' ) . '_player&iframe=true',
+			'height' => $large ? 375 : 200,
+			'title'  => __( 'Podcast-Player (Buzzsprout)', 'plakette' ),
+		);
+	}
+
+	/** Replaces script players (see script_player()) by their iframe, outside templates, textareas and comments. */
+	public static function script_players( $html ) {
+		$parts = preg_split( '#(<template\b.*?</template>|<textarea\b.*?</textarea>|<!--.*?-->)#is', $html, -1, PREG_SPLIT_DELIM_CAPTURE );
+		if ( ! is_array( $parts ) ) {
+			return $html;
+		}
+		foreach ( $parts as $i => $part ) {
+			if ( 1 === $i % 2 || false === stripos( $part, 'buzzsprout.com' ) ) {
+				continue;
+			}
+			$new = preg_replace_callback(
+				'#<script\b[^>]*>\s*</script>#i',
+				function ( $m ) {
+					preg_match( '#^<script\b[^>]*>#i', $m[0], $open );
+					if ( Plakette_Services::is_held_back( $open[0] ) ) {
+						return $m[0];
+					}
+					$player = Plakette_Embeds::script_player( Plakette_Html::attr( $open[0], 'src' ) );
+					if ( ! $player ) {
+						return $m[0];
+					}
+					return '<iframe src="' . esc_url( $player['src'] ) . '" width="100%" height="' . (int) $player['height'] . '" frameborder="0" scrolling="no" title="' . esc_attr( $player['title'] ) . '"></iframe>';
+				},
+				$part
+			);
+			if ( is_string( $new ) ) {
+				$parts[ $i ] = $new;
+			}
+		}
+		return implode( '', $parts );
 	}
 
 	public static function wrap_iframes( $html ) {
@@ -102,7 +163,7 @@ class Plakette_Embeds {
 		if ( in_array( $id, array( 'google-maps', 'openstreetmap' ), true ) ) {
 			return 'map';
 		}
-		if ( in_array( $id, array( 'spotify', 'soundcloud' ), true ) ) {
+		if ( in_array( $id, array( 'spotify', 'soundcloud', 'buzzsprout' ), true ) ) {
 			return 'audio';
 		}
 		return 'content';

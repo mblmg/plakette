@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.7.0] - 2026-11-30
+
+### Neu
+- **Buzzsprout-Podcast-Player laden erst nach Klick.** Der Einbettungscode von Buzzsprout ist ein Skript
+  (`buzzsprout.com/….js?container_id=…`), das erst im Browser einen Player-Rahmen schreibt – Plakette kannte den Dienst
+  nicht, das Skript lud also ohne Einwilligung von buzzsprout.com. Mit der Zwei-Klick-Lösung ersetzt Plakette das Skript
+  jetzt schon auf dem Server durch den Player-Rahmen und zeigt davor den gewohnten Platzhalter („Inhalt laden“). Erkannt
+  werden Folgen-Player und Podcast-Player (klein und groß), auch in Breakdance-Codeblöcken. Buzzsprout steht nun im
+  Dienste-Katalog (Prüfpunkte „Videos und Karten laden erst nach Klick“, „Fremde Dienste“, Cookie-Banner, Absatz für die
+  Datenschutzerklärung).
+
+### Behoben
+- Die Sprachprüfung („Sprachangabe im HTML“) wertete die deutschen Texte der Zwei-Klick-Platzhalter als Seiteninhalt und
+  hielt eine englische Seite mit mehreren Einbettungen deshalb für deutsch. Die Platzhalter zählen jetzt nicht mehr mit.
+- Testskript `tests/e2e.sh`: neuere WordPress-Playground-Versionen setzen das Login-Cookie per Weiterleitung – das Skript
+  hält jetzt die Cookies, sonst blieben alle Testschritte leer.
+
 ## [1.6.2] - 2026-11-26
 
 ### Behoben

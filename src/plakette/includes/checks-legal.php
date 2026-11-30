@@ -1292,7 +1292,9 @@ class Plakette_Check_A11y_Lang extends Plakette_Check {
 	}
 
 	public static function looks_german( $html ) {
-		$text = strtolower( wp_strip_all_tags( (string) preg_replace( '#<(script|style|head)\b.*?</\1>#is', ' ', (string) $html ) ) );
+		// Plakette's own two-click placeholder texts are not the page's content.
+		$html = (string) preg_replace( '#<div class="plk-embed__box">.*?</div>#is', ' ', (string) $html );
+		$text = strtolower( wp_strip_all_tags( (string) preg_replace( '#<(script|style|head)\b.*?</\1>#is', ' ', $html ) ) );
 		$text = html_entity_decode( $text, ENT_QUOTES, 'UTF-8' );
 		$words = array_count_values( preg_split( '/[^a-zäöüß]+/u', $text, -1, PREG_SPLIT_NO_EMPTY ) );
 		$count = function ( array $list ) use ( $words ) {
