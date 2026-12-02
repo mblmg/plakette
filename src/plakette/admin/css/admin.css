@@ -757,6 +757,27 @@
 	color: var(--ink-soft);
 	font-size: 13px;
 }
+.plk-item-deco {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 18px;
+	margin: 4px 0 0;
+	padding: 0;
+	border: 0;
+}
+.plk-item-deco label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 40px;
+	cursor: pointer;
+}
+.plk-item-deco input[type="radio"] {
+	margin: 0;
+}
+.plk-item-text[hidden] {
+	display: none;
+}
 .plk-items-foot {
 	display: flex;
 	flex-wrap: wrap;

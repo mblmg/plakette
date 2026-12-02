@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.8.0] - 2026-12-02
+
+### Neu
+- **Bilder ohne alt-Attribut auf den ausgelieferten Seiten** (Prüfpunkt „Alle Bilder auf deinen Seiten haben ein
+  alt-Attribut“, Barrierefreiheit). Bisher prüfte Plakette nur Bilder im Beitragsinhalt. Bilder aus Vorlagen – z. B. das
+  Logo im Breakdance-Header oder das Titelbild einer Veranstaltung in einer Loop-Vorlage – fehlten, obwohl Google
+  PageSpeed sie bei der Barrierefreiheit abzieht. Plakette untersucht jetzt das HTML der Startseite und der geprüften
+  Unterseiten wie PageSpeed (fehlendes `alt`; `alt=""`, `aria-hidden` und `role="presentation"` gelten als in Ordnung).
+- **Pro Bild wählen: „Zeigt etwas Wichtiges“ oder „Nur Schmuck (dekorativ)“.** Bei wichtigen Bildern gibt es direkt ein
+  Eingabefeld mit Vorschlag (beim Logo „Logo <Name der Website>“). Plakette ergänzt das alt beim Ausliefern der Seite;
+  Schmuckbilder bekommen ein leeres `alt=""`, wie PageSpeed es empfiehlt. Texte landen außerdem in der Mediathek, wenn
+  dort noch keiner steht. Ein alt aus dem Editor hat immer Vorrang; alles lässt sich im Protokoll rückgängig machen.
+- Auch im Prüfpunkt „Bilder haben einen Alternativtext“ (Beitragsinhalte) lässt sich ein Bild jetzt als Schmuck markieren.
+
 ## [1.7.0] - 2026-11-30
 
 ### Neu

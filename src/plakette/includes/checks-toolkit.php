@@ -282,6 +282,134 @@ class Plakette_Check_A11y_Link_Names extends Plakette_Check {
 	}
 }
 
+class Plakette_Check_A11y_Img_Alt extends Plakette_Check {
+	public $id        = 'a11y_img_alt';
+	public $watch     = array( 'img_alts' );
+	public $area      = 'legal';
+	public $group     = 'Barrierefreiheit (BFSG)';
+	public $weight    = 5;
+	public $title     = 'Alle Bilder auf deinen Seiten haben ein alt-Attribut';
+	public $problem   = 'Bilder ohne alt-Attribut (z. B. Logo oder Bilder aus Vorlagen)';
+	public $explain   = 'Jedes Bild braucht ein alt-Attribut. Zeigt es etwas Wichtiges (Logo, Veranstaltungsbild), beschreibt das alt in wenigen Worten, was zu sehen ist – blinde Menschen hören es über ihren Vorleser. Ist es nur Schmuck (Hintergrund, Trennlinie, Muster), gehört ein leeres alt="" hinein: dann überspringt der Vorleser es. Fehlt das alt ganz, liest der Vorleser oft den Dateinamen vor, und Google PageSpeed zieht bei der Barrierefreiheit Punkte ab.';
+	public $fix_label = 'Bilder beschriften';
+	public $fix_does  = 'Plakette ergänzt beim Ausliefern jeder Seite das alt-Attribut: deinen Text bzw. bei Schmuckbildern ein leeres alt="". Ein Text landet außerdem als Alternativtext in der Mediathek, wenn dort noch keiner steht – dann haben ihn auch künftige Verwendungen. Ein alt, das im Editor eingetragen ist, hat immer Vorrang.';
+	public $risk      = 'review';
+	public $kind      = 'items';
+
+	/** Images without alt on the home page and the sample pages: key => [ src, pages => [ id => true ] ]. */
+	public static function found( Plakette_Context $ctx ) {
+		$out = array();
+		foreach ( $ctx->all_html() as $page => $html ) {
+			foreach ( Plakette_Img_Alt::missing( $html ) as $img ) {
+				if ( ! isset( $out[ $img['key'] ] ) ) {
+					$out[ $img['key'] ] = array( 'src' => $img['src'], 'pages' => array() );
+				}
+				$out[ $img['key'] ]['pages'][ $page ] = true;
+			}
+		}
+		return $out;
+	}
+
+	/** Proposal for the alt text: media library alt/caption/title, a readable file name; logos get the site name. */
+	public static function suggest( $att_id, $src ) {
+		$name = wp_basename( (string) wp_parse_url( $src, PHP_URL_PATH ) );
+		if ( preg_match( '/logo/i', $name ) && ( ! $att_id || '' === trim( (string) get_post_meta( $att_id, '_wp_attachment_image_alt', true ) ) ) ) {
+			$site = trim( wp_strip_all_tags( html_entity_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES, 'UTF-8' ) ) );
+			if ( '' !== $site ) {
+				return sprintf( __( 'Logo %s', 'plakette' ), $site );
+			}
+		}
+		return Plakette_Check_Alt_Text::suggest( $att_id, $src, null );
+	}
+
+	private static function page_name( $page ) {
+		return $page ? wp_strip_all_tags( get_the_title( (int) $page ) ) : __( 'Startseite', 'plakette' );
+	}
+
+	public function run( Plakette_Context $ctx ) {
+		if ( ! $ctx->home_ok() ) {
+			return $this->no_html( $ctx );
+		}
+		$found = self::found( $ctx );
+		if ( ! $found ) {
+			return $this->pass( __( 'Alle Bilder auf der Startseite und den geprüften Unterseiten haben ein alt-Attribut.', 'plakette' ) );
+		}
+		$items = array();
+		$notes = array();
+		foreach ( $found as $key => $img ) {
+			$src    = 0 === strpos( $img['src'], '/' ) && 0 !== strpos( $img['src'], '//' ) ? home_url( $img['src'] ) : $img['src'];
+			$att    = Plakette_Img_Alt::attachment( $src );
+			$pages  = array_map( array( __CLASS__, 'page_name' ), array_keys( $img['pages'] ) );
+			$first  = (int) array_key_first( $img['pages'] );
+			$items[] = array(
+				'id'    => $key,
+				'label' => wp_basename( $key ),
+				'sub'   => sprintf( __( 'auf: %s', 'plakette' ), implode( ', ', array_slice( $pages, 0, 4 ) ) . ( count( $pages ) > 4 ? ' …' : '' ) ),
+				'thumb' => $src,
+				'value' => self::suggest( $att, $src ),
+				'link'  => $first ? get_permalink( $first ) : home_url( '/' ),
+				'edit'  => $att ? admin_url( 'post.php?post=' . $att . '&action=edit' ) : '',
+			);
+			if ( null !== Plakette_Img_Alt::lookup( $src ) ) {
+				$notes[] = sprintf( __( '%s: Plakette hat schon ein alt hinterlegt, auf der Seite fehlt es aber noch – leere bitte den Cache deines Caching-Plugins bzw. CDNs.', 'plakette' ), wp_basename( $key ) );
+			}
+		}
+		$extra = array(
+			'items'      => $items,
+			'item_field' => array(
+				'label'      => __( 'Was ist auf dem Bild zu sehen?', 'plakette' ),
+				'max'        => 125,
+				'decorative' => true,
+			),
+			'notes'      => array_merge(
+				array( __( 'Wähle je Bild: Zeigt es etwas Wichtiges, schreib kurz, was zu sehen ist (beim Logo z. B. „Logo Firmenname“). Ist es nur Schmuck, wähle „Nur Schmuck“ – dann bekommt es ein leeres alt="".', 'plakette' ) ),
+				$notes
+			),
+		);
+		return $this->fail( sprintf( _n( '%d Bild ohne alt-Attribut.', '%d Bilder ohne alt-Attribut.', count( $items ), 'plakette' ), count( $items ) ), $extra );
+	}
+
+	public function fix( array $req, array &$undo ) {
+		$alts = array();
+		$text = 0;
+		$deco = 0;
+		foreach ( (array) ( isset( $req['items'] ) ? $req['items'] : array() ) as $item ) {
+			$key = Plakette_Img_Alt::key( isset( $item['id'] ) ? (string) $item['id'] : '' );
+			if ( '' === $key ) {
+				continue;
+			}
+			if ( ! empty( $item['decorative'] ) && 'false' !== $item['decorative'] ) {
+				$alts[ $key ] = '';
+				++$deco;
+				continue;
+			}
+			$value = trim( sanitize_text_field( isset( $item['value'] ) ? (string) $item['value'] : '' ) );
+			if ( '' === $value ) {
+				continue;
+			}
+			$alts[ $key ] = $value;
+			++$text;
+			$att = Plakette_Img_Alt::attachment( home_url( $key ) );
+			if ( $att && wp_attachment_is_image( $att ) && current_user_can( 'edit_post', $att ) && '' === trim( (string) get_post_meta( $att, '_wp_attachment_image_alt', true ) ) ) {
+				Plakette_Log::set_postmeta( $att, '_wp_attachment_image_alt', $value, $undo );
+			}
+		}
+		if ( ! $alts ) {
+			return new WP_Error( 'plakette_empty', __( 'Bitte gib für jedes ausgewählte Bild einen Text ein oder wähle „Nur Schmuck“.', 'plakette' ) );
+		}
+		Plakette_Img_Alt::store( $alts, $undo );
+		Plakette_Page_Cache::purge_all();
+		$parts = array();
+		if ( $text ) {
+			$parts[] = sprintf( _n( '%d Bild beschriftet', '%d Bilder beschriftet', $text, 'plakette' ), $text );
+		}
+		if ( $deco ) {
+			$parts[] = sprintf( _n( '%d Schmuckbild bekommt alt=""', '%d Schmuckbilder bekommen alt=""', $deco, 'plakette' ), $deco );
+		}
+		return implode( ', ', $parts ) . '.';
+	}
+}
+
 add_filter(
 	'plakette_checks',
 	function ( $classes ) {
@@ -292,6 +420,7 @@ add_filter(
 				'Plakette_Check_Cdn_Files',
 				'Plakette_Check_A11y_Animations',
 				'Plakette_Check_A11y_Link_Names',
+				'Plakette_Check_A11y_Img_Alt',
 			)
 		);
 	},

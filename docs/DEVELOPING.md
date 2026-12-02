@@ -53,6 +53,9 @@ HTML), trägt die Prüfung es in `public $watch = array( 'modul', … )` ein.
 ## Falschbefunde ausnehmen
 Item-Prüfungen können einzelne Einträge ausnehmen lassen: im Ergebnis `ignorable => true` und `ignored => $this->ignored_list()`,
 in `run()` die Einträge aus `$this->ignored()` überspringen (Option `plakette_ignored`, REST `/ignore`). Vorbild: `speed_images`.
+`item_field.decorative = true` zeigt je Eintrag „Zeigt etwas Wichtiges“ / „Nur Schmuck (dekorativ)“; der Fix bekommt dann
+`$req['items'][…]['decorative']` (bool). Gespeicherte alt-Texte für ausgelieferte Bilder: `Plakette_Img_Alt` (Modul `img_alts`,
+Schlüssel = Dateipfad ohne Größe, `''` = Schmuck; Test `wp eval-file tests/img-alt.php`).
 Items können `where` tragen (`[ label, url, edit ]` – Fundstellen, z. B. `Plakette_Image_Usage::places()`).
 
 ## Bilder durch WebP ersetzen
@@ -126,7 +129,7 @@ fehlen“) prüft, dass es sie gibt und dass sie wirken – der Test muss „kei
 | `checks-privacy.php`, `modules/consent.php`, `modules/privacy.php`, `modules/statistics.php`, `assets/consent.*`, `assets/stats.js` | privacy_consent (bannerfrei?), privacy_third_party, privacy_embeds, privacy_gravatar, privacy_comment_ip, privacy_comment_consent | consent, embeds, local_avatars, comment_ip, comment_note, remove_services (Liste von Dienst-IDs), stats (Plakette-Statistik, Tabelle `plakette_stats`) |
 | `checks-security.php`, `modules/security.php` | security_* | sec_headers, no_xmlrpc, no_user_enum, login_limit, hide_errors, no_generator, mixed_content |
 | `checks-legal.php`, `modules/legal.php` | legal_*, a11y_lang, a11y_zoom, a11y_form_labels | legal_links, shop_button, a11y_lang, a11y_zoom, a11y_form_labels |
-| `checks-toolkit.php`, `modules/performance.php`, `modules/fonts.php`, `modules/preload.php` | speed_image_dims, privacy_cdn, a11y_animations, a11y_link_names (+ speed_lcp, privacy_google_fonts) | local_fonts, lcp, lcp_auto, lcp_webp, cdn_local, img_dims, a11y_anim, link_names |
+| `checks-toolkit.php`, `modules/performance.php`, `modules/fonts.php`, `modules/preload.php` | speed_image_dims, privacy_cdn, a11y_animations, a11y_link_names, a11y_img_alt (+ speed_lcp, privacy_google_fonts) | local_fonts, lcp, lcp_auto, lcp_webp, cdn_local, img_dims, a11y_anim, link_names, img_alts (`modules/img-alt.php`) |
 | `class-vulns.php`, `checks-vulns.php`, `modules/vulns-boot.php`, `class-dashboard.php` | security_vulnerabilities (Abgleich mit WPVulnerability/CVE), Dashboard-Widget, Admin-Hinweis | – (Einstellungen „vulns“, „dashboard“) |
 | `checks-seo-helper.php`, `modules/seo-helper.php`, `modules/breakdance.php` | seo_company_schema, seo_image_sitemap, seo_featured_images, legacy_imm_plugins | company_schema, image_sitemap (+ Einstellungen „breakdance“) |
 

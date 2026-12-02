@@ -7,6 +7,7 @@ defined( 'ABSPATH' ) || exit;
 
 class Plakette_Check_Alt_Text extends Plakette_Check {
 	public $id        = 'content_alt';
+	public $watch     = array( 'img_alts' );
 	public $group     = 'Inhalte';
 	public $weight    = 5;
 	public $title     = 'Bilder haben einen Alternativtext';
@@ -24,7 +25,7 @@ class Plakette_Check_Alt_Text extends Plakette_Check {
 			if ( Plakette_Breakdance::builds( $post->ID ) ) {
 				// Breakdance: images live in the element tree (image elements and <img> in rich text).
 				foreach ( self::breakdance_images( $post->ID ) as $n => $img ) {
-					if ( '' !== $img['alt'] || count( $items ) >= 300 ) {
+					if ( '' !== $img['alt'] || count( $items ) >= 300 || null !== Plakette_Img_Alt::lookup( $img['url'] ) ) {
 						continue;
 					}
 					$items[] = array(
@@ -44,7 +45,7 @@ class Plakette_Check_Alt_Text extends Plakette_Check {
 			$n = 0;
 			while ( $p->next_tag( 'img' ) ) {
 				$alt = $p->get_attribute( 'alt' );
-				if ( null === $alt || '' === trim( (string) $alt ) ) {
+				if ( ( null === $alt || '' === trim( (string) $alt ) ) && null === Plakette_Img_Alt::lookup( (string) $p->get_attribute( 'src' ) ) ) {
 					$src    = (string) $p->get_attribute( 'src' );
 					$att_id = preg_match( '/\bwp-image-(\d+)\b/', (string) $p->get_attribute( 'class' ), $m ) ? (int) $m[1] : 0;
 					if ( ! $att_id ) {
@@ -68,7 +69,7 @@ class Plakette_Check_Alt_Text extends Plakette_Check {
 				}
 			}
 			$thumb = (int) get_post_thumbnail_id( $post );
-			if ( $thumb && ! isset( $seen[ $thumb ] ) && '' === trim( (string) get_post_meta( $thumb, '_wp_attachment_image_alt', true ) ) ) {
+			if ( $thumb && ! isset( $seen[ $thumb ] ) && '' === trim( (string) get_post_meta( $thumb, '_wp_attachment_image_alt', true ) ) && null === Plakette_Img_Alt::lookup( (string) wp_get_attachment_url( $thumb ) ) ) {
 				$seen[ $thumb ] = true;
 				$items[]        = array(
 					'id'    => 'a:' . $thumb,
@@ -196,7 +197,7 @@ class Plakette_Check_Alt_Text extends Plakette_Check {
 			sprintf( _n( '%d Bild ohne Alternativtext.', '%d Bilder ohne Alternativtext.', count( $items ), 'plakette' ), count( $items ) ),
 			array(
 				'items'      => $items,
-				'item_field' => array( 'label' => __( 'Was ist auf dem Bild zu sehen?', 'plakette' ), 'max' => 125 ),
+				'item_field' => array( 'label' => __( 'Was ist auf dem Bild zu sehen?', 'plakette' ), 'max' => 125, 'decorative' => true ),
 			)
 		);
 	}
@@ -205,9 +206,18 @@ class Plakette_Check_Alt_Text extends Plakette_Check {
 		$by_post = array();
 		$by_bd   = array();
 		$done    = 0;
+		$deco    = array();
 		foreach ( (array) ( isset( $req['items'] ) ? $req['items'] : array() ) as $item ) {
 			$value = sanitize_text_field( isset( $item['value'] ) ? $item['value'] : '' );
 			$id    = isset( $item['id'] ) ? (string) $item['id'] : '';
+			if ( ! empty( $item['decorative'] ) && 'false' !== $item['decorative'] ) {
+				// Decorative image: visitors get alt="" (delivery module img_alts); the content stays as it is.
+				$key = Plakette_Img_Alt::key( self::item_src( $id ) );
+				if ( '' !== $key ) {
+					$deco[ $key ] = '';
+				}
+				continue;
+			}
 			if ( '' === $value ) {
 				continue;
 			}
@@ -246,7 +256,41 @@ class Plakette_Check_Alt_Text extends Plakette_Check {
 			$undo[] = array( 'post_field', $post_id, 'post_content', $post->post_content );
 			wp_update_post( wp_slash( array( 'ID' => $post_id, 'post_content' => $p->get_updated_html() ) ) );
 		}
+		if ( $deco ) {
+			Plakette_Img_Alt::store( $deco, $undo );
+			Plakette_Page_Cache::purge_all();
+			if ( ! $done ) {
+				return sprintf( _n( '%d Schmuckbild bekommt alt="".', '%d Schmuckbilder bekommen alt="".', count( $deco ), 'plakette' ), count( $deco ) );
+			}
+			return sprintf( _n( '%d Alternativtext gespeichert', '%d Alternativtexte gespeichert', $done, 'plakette' ), $done ) . ', '
+				. sprintf( _n( '%d Schmuckbild bekommt alt="".', '%d Schmuckbilder bekommen alt="".', count( $deco ), 'plakette' ), count( $deco ) );
+		}
 		return sprintf( _n( '%d Alternativtext gespeichert.', '%d Alternativtexte gespeichert.', $done, 'plakette' ), $done );
+	}
+
+	/** Image address behind an item id (a:<attachment>, p:<post>:<n>, b:<post>:<n>), '' if unknown. */
+	public static function item_src( $id ) {
+		if ( preg_match( '/^a:(\d+)$/', $id, $m ) ) {
+			return (string) wp_get_attachment_url( (int) $m[1] );
+		}
+		if ( preg_match( '/^b:(\d+):(\d+)$/', $id, $m ) ) {
+			$imgs = self::breakdance_images( (int) $m[1] );
+			return isset( $imgs[ (int) $m[2] ] ) ? (string) $imgs[ (int) $m[2] ]['url'] : '';
+		}
+		if ( preg_match( '/^p:(\d+):(\d+)$/', $id, $m ) ) {
+			$post = get_post( (int) $m[1] );
+			if ( ! $post ) {
+				return '';
+			}
+			$p = new WP_HTML_Tag_Processor( $post->post_content );
+			$n = 0;
+			while ( $p->next_tag( 'img' ) ) {
+				if ( $n++ === (int) $m[2] ) {
+					return (string) $p->get_attribute( 'src' );
+				}
+			}
+		}
+		return '';
 	}
 }
 

@@ -117,7 +117,7 @@
 		if ( ! ui.drafts[ c.id ] ) {
 			const d = { value: c.input ? c.input.value || '' : '', items: {}, expanded: false };
 			( c.items || [] ).forEach( ( it ) => {
-				d.items[ it.id ] = { value: it.value || '', checked: it.checked !== false };
+				d.items[ it.id ] = { value: it.value || '', checked: it.checked !== false, decorative: !! it.decorative };
 			} );
 			ui.drafts[ c.id ] = d;
 		}
@@ -524,11 +524,19 @@
 		const lis = shown.map( ( it ) => {
 			const st = d.items[ it.id ] || { value: it.value || '', checked: true };
 			const fid = `plk-it-${ c.id }-${ it.id }`.replace( /[^a-z0-9_-]/gi, '-' );
-			const input = f
+			const text = f
 				? f.multiline
 					? `<textarea id="${ fid }" rows="2" maxlength="${ ( f.max || 160 ) + 40 }" data-item="${ esc( it.id ) }" data-check="${ esc( c.id ) }" aria-label="${ esc( f.label ) }: ${ esc( it.label ) }">${ esc( st.value ) }</textarea>`
 					: `<input id="${ fid }" type="text" maxlength="${ ( f.max || 160 ) + 40 }" data-item="${ esc( it.id ) }" data-check="${ esc( c.id ) }" value="${ esc( st.value ) }" aria-label="${ esc( f.label ) }: ${ esc( it.label ) }">`
 				: '';
+			// item_field.decorative: per image "shows something" (text field) or "only decoration" (alt="").
+			const input = f && f.decorative
+				? `<fieldset class="plk-item-deco"><legend class="screen-reader-text">Art des Bildes: ${ esc( it.label ) }</legend>
+					<label><input type="radio" name="${ fid }-deco" value="0" data-deco="${ esc( it.id ) }" data-check="${ esc( c.id ) }" ${ st.decorative ? '' : 'checked' }> Zeigt etwas Wichtiges</label>
+					<label><input type="radio" name="${ fid }-deco" value="1" data-deco="${ esc( it.id ) }" data-check="${ esc( c.id ) }" ${ st.decorative ? 'checked' : '' }> Nur Schmuck (dekorativ)</label>
+				</fieldset>
+				<div class="plk-item-text" data-deco-text="${ esc( it.id ) }" ${ st.decorative ? 'hidden' : '' }>${ text }</div>`
+				: text;
 			return `<li class="plk-item">
 				<input type="checkbox" ${ st.checked ? 'checked' : '' } data-pick="${ esc( it.id ) }" data-check="${ esc( c.id ) }" aria-label="${ esc( it.label ) } auswählen">
 				${ it.thumb ? `<img src="${ esc( it.thumb ) }" alt="" loading="lazy" width="48" height="48">` : '' }
@@ -797,7 +805,14 @@
 			const d = draft( c );
 			const picked = ( c.items || [] )
 				.filter( ( it ) => ( opts.allItems ? true : d.items[ it.id ] && d.items[ it.id ].checked ) )
-				.map( ( it ) => ( { id: it.id, value: d.items[ it.id ] ? d.items[ it.id ].value : it.value || '' } ) );
+				.map( ( it ) => {
+					const st = d.items[ it.id ];
+					const out = { id: it.id, value: st ? st.value : it.value || '' };
+					if ( c.item_field && c.item_field.decorative ) {
+						out.decorative = st ? !! st.decorative : !! it.decorative;
+					}
+					return out;
+				} );
 			const size = c.batch || 50;
 			const messages = [];
 			let lastError = null;
@@ -1482,6 +1497,15 @@
 		const t = e.target;
 		if ( t.dataset.field ) {
 			onField( t );
+		} else if ( t.dataset.deco ) {
+			const d = draft( byId( t.dataset.check ) );
+			d.items[ t.dataset.deco ] = d.items[ t.dataset.deco ] || { value: '', checked: true };
+			d.items[ t.dataset.deco ].decorative = t.value === '1';
+			const box = t.closest( '.plk-item' );
+			const wrap = box && box.querySelector( '.plk-item-text' );
+			if ( wrap ) {
+				wrap.hidden = t.value === '1';
+			}
 		} else if ( t.dataset.pick ) {
 			const c = byId( t.dataset.check );
 			const d = draft( c );
