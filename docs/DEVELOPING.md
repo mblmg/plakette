@@ -64,6 +64,19 @@ Größen neu erzeugt, alle Adressen in `post_content` und Post-Meta umgeschriebe
 Leser (`serialized_replace()`, ohne `unserialize` fremder Klassen, Längen korrigiert), JSON mit `\/`. Undo-Ops `post_raw`,
 `postmeta_raw`. Die alten Dateien bleiben liegen. Test: `wp eval-file tests/image-webp.php`.
 
+## Große Bilder und WebP-/AVIF-Kopien fremder Optimierer
+`Plakette_Image_Delivery::modern_copies( $path )` findet alle Kopien einer Datei (Plakette/EWWW/LiteSpeed `bild.jpg.webp`,
+ShortPixel/Imagify `bild.webp` – nur wenn das kein eigener Upload ist –, Converter for Media `uploads-webpc/…`, CompressX
+`compressx-nextgen/uploads/bild.jpg.avif` bzw. bei WebP-Uploads `…/bild.webp` gleichen Namens). Diese Optimierer liefern die
+Kopie nach dem Accept-Header aus, **nicht nach der Größe** – AVIF vor WebP, auch wenn sie größer ist als das Bild
+(`modern_copy_bytes()` = die ausgelieferte Kopie, nicht die kleinste). `speed_images` zählt deshalb auch Bilder mit großer Kopie,
+und der Fix ruft nach `shrink()` immer `Plakette_Check_Large_Images::refresh_copies()` auf: Kopien, die älter als ihre Datei
+oder nicht kleiner sind, werden neu erzeugt (bleiben nur, wenn kleiner) – sonst bekämen Besucher nach dem Verkleinern weiter
+die alte Kopie. `shrink()` geht bei JPEG/WebP über 350 KB in Stufen bis `MIN_SIDE` (1280 px) herunter und nimmt dabei größere
+Bildgrößen aus dem srcset. Gemessene Auslieferungen (Transient je URL) gelten nur, solange die Datei nicht neuer ist;
+`Plakette_Image_Delivery::forget()` löscht sie nach einem Fix. Bilder, die nur in Entwürfen/privaten Seiten stehen, gelten als
+unbenutzt. Test: `wp eval-file tests/image-copies.php`.
+
 ## CDN-Dateien
 `Plakette_Performance::fetch_asset()` lädt bei CSS die Dateien hinter `url()` mit (gleiches CDN oder relativ; Schriften und Bilder,
 `localise_css()`), in `uploads/plakette-vendor/<key>-assets/`. Fehler mit `permanent => true` (4xx, falscher Typ, @import …)

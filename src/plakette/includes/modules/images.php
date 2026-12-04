@@ -151,6 +151,18 @@ class Plakette_Modern_Images {
 		return $out;
 	}
 
+	/**
+	 * Writes one WebP/AVIF copy of $path to $target (also into another plugin's folder, e.g. to renew a stale
+	 * CompressX copy). @return int bytes or 0 (format not supported, encoder failed)
+	 */
+	public static function encode_copy( $path, $target, $format ) {
+		$formats = self::formats();
+		if ( empty( $formats[ $format ] ) || ! wp_mkdir_p( dirname( $target ) ) ) {
+			return 0;
+		}
+		return self::encode( $path, $target, $format );
+	}
+
 	/** Encodes one copy (atomic: temp file, validate, rename). @return int bytes or 0 */
 	private static function encode( $path, $target, $format ) {
 		$editor = wp_get_image_editor( $path );
@@ -857,6 +869,11 @@ class Plakette_Image_Delivery {
 		}
 		$tkey   = 'plakette_imgprobe_' . md5( $url );
 		$cached = get_transient( $tkey );
+		// A changed file (shrunk, replaced) must be measured again.
+		$local = Plakette_Performance::local_path( $url );
+		if ( is_array( $cached ) && $local && is_file( $local ) && filemtime( $local ) > ( $cached['time'] ?? 0 ) ) {
+			$cached = null;
+		}
 		if ( is_array( $cached ) ) {
 			return self::$probes[ $url ] = $cached;
 		}
@@ -891,6 +908,7 @@ class Plakette_Image_Delivery {
 			$res['bytes']      = $len;
 			$res['negotiated'] = (bool) preg_match( '/\baccept\b/i', (string) wp_remote_retrieve_header( $r, 'vary' ) ) || ( '' !== $fmt && $fmt !== self::format_of( $url ) && in_array( $fmt, array( 'avif', 'webp' ), true ) );
 			$res['ok']         = true;
+			$res['time']       = time();
 			set_transient( $tkey, $res, HOUR_IN_SECONDS );
 		}
 		return self::$probes[ $url ] = $res;
@@ -1031,23 +1049,100 @@ class Plakette_Image_Delivery {
 		return self::modern_copy_bytes( $path ) > 0;
 	}
 
-	/** Bytes of the smallest modern sibling on disk (0 = none). */
-	public static function modern_copy_bytes( $path ) {
+	/**
+	 * Every WebP/AVIF copy of a library file on disk – whoever made it:
+	 *  - bild.jpg.webp / bild.jpg.avif next to it (Plakette, EWWW, LiteSpeed),
+	 *  - bild.webp / bild.avif next to it (ShortPixel, Imagify),
+	 *  - a mirror tree (Converter for Media: uploads-webpc, CompressX: compressx-nextgen) with bild.jpg.webp or – for an
+	 *    upload that already is WebP – the same name (compressx-nextgen/uploads/bild.webp).
+	 *
+	 * @return array [ path => bytes ]
+	 */
+	public static function modern_copies( $path ) {
 		$cands = array();
 		foreach ( array( 'avif', 'webp' ) as $f ) {
 			$cands[] = $path . '.' . $f;
 			$cands[] = preg_replace( '/\.\w+$/', '.' . $f, $path );
-			foreach ( array( 'uploads-webpc', 'compressx-nextgen' ) as $dir ) {
-				$cands[] = str_replace( WP_CONTENT_DIR . '/', WP_CONTENT_DIR . '/' . $dir . '/', $path ) . '.' . $f;
+		}
+		foreach ( array( 'uploads-webpc', 'compressx-nextgen' ) as $dir ) {
+			$mirror = str_replace( WP_CONTENT_DIR . '/', WP_CONTENT_DIR . '/' . $dir . '/', $path );
+			if ( $mirror === $path ) {
+				continue;
+			}
+			$cands[] = $mirror . '.avif';
+			$cands[] = $mirror . '.webp';
+			if ( preg_match( '/\.(webp|avif)$/i', $path ) ) {
+				$cands[] = $mirror;
 			}
 		}
-		$min = 0;
-		foreach ( $cands as $c ) {
-			if ( $c !== $path && is_file( $c ) && filesize( $c ) > 0 ) {
-				$min = $min ? min( $min, (int) filesize( $c ) ) : (int) filesize( $c );
+		$out = array();
+		foreach ( array_unique( $cands ) as $c ) {
+			if ( $c === $path || ! is_file( $c ) || filesize( $c ) <= 0 ) {
+				continue;
+			}
+			// bild.webp next to bild.jpg may be an upload of its own (or one of its sizes) – not a copy.
+			if ( dirname( $c ) === dirname( $path ) && ! str_starts_with( wp_basename( $c ), wp_basename( $path ) . '.' ) && self::other_upload( $c, $path ) ) {
+				continue;
+			}
+			$out[ $c ] = (int) filesize( $c );
+		}
+		return $out;
+	}
+
+	/** Is $file (or the original of a size like bild-300x200.webp) an attachment of its own, other than $path's? */
+	private static function other_upload( $file, $path ) {
+		global $wpdb;
+		static $cache = array();
+		$up   = wp_get_upload_dir();
+		$base = trailingslashit( $up['basedir'] );
+		if ( ! str_starts_with( $file, $base ) ) {
+			return false;
+		}
+		$rel  = substr( $file, strlen( $base ) );
+		$ext  = pathinfo( $file, PATHINFO_EXTENSION );
+		$stem = preg_replace( '/(-\d+x\d+|-scaled)?\.\w+$/', '', $rel );
+		$key  = $stem . '.' . $ext;
+		if ( ! isset( $cache[ $key ] ) ) {
+			$cache[ $key ] = (bool) $wpdb->get_var( $wpdb->prepare( "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND ( meta_value = %s OR meta_value = %s ) LIMIT 1", $key, $stem . '-scaled.' . $ext ) ); // phpcs:ignore WordPress.DB
+		}
+		return $cache[ $key ];
+	}
+
+	/** Format of a copy (by its last extension): avif | webp. */
+	public static function copy_format( $copy ) {
+		return str_ends_with( strtolower( $copy ), '.avif' ) ? 'avif' : 'webp';
+	}
+
+	/** Who made a copy (for the report): CompressX, Converter for Media or '' (next to the file). */
+	public static function copy_owner( $copy ) {
+		if ( str_contains( $copy, '/compressx-nextgen/' ) ) {
+			return 'CompressX';
+		}
+		return str_contains( $copy, '/uploads-webpc/' ) ? 'Converter for Media' : '';
+	}
+
+	/**
+	 * Bytes of the copy a modern browser gets (0 = none): optimisers hand out AVIF before WebP – whether it is smaller
+	 * or not (CompressX, Converter for Media and Plakette check the Accept header, not the size).
+	 */
+	public static function modern_copy_bytes( $path ) {
+		$copies = self::modern_copies( $path );
+		foreach ( array( 'avif', 'webp' ) as $f ) {
+			foreach ( $copies as $c => $bytes ) {
+				if ( self::copy_format( $c ) === $f ) {
+					return $bytes;
+				}
 			}
 		}
-		return $min;
+		return 0;
+	}
+
+	/** Forgets the measured delivery of these addresses (after an image changed). */
+	public static function forget( array $urls ) {
+		foreach ( $urls as $url ) {
+			unset( self::$probes[ $url ] );
+			delete_transient( 'plakette_imgprobe_' . md5( $url ) );
+		}
 	}
 
 	/** One line for notes: "bild.jpg – JPEG, 120 KB am Handy, 310 KB am Desktop". */
@@ -1077,7 +1172,7 @@ class Plakette_Image_Delivery {
  * product galleries, logo, site icon, core image blocks, ACF image fields).
  * File names are compared without folder, size suffix (-300x200, -scaled) and extension, so every size variant and
  * every modern copy (bild.jpg.webp) counts for its original. A name that appears in any content counts as "used":
- * in doubt an image stays in the list (no false all-clear).
+ * in doubt an image stays in the list (no false all-clear). Drafts, pending and private posts do not count: no visitor sees them.
  * The result is cached for ten minutes (transient) and dropped when content changes.
  */
 class Plakette_Image_Usage {
@@ -1131,7 +1226,7 @@ class Plakette_Image_Usage {
 		// Post content of everything that is not an attachment or a revision (pages, posts, templates, blocks, products …).
 		$last = 0;
 		do {
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_content, post_excerpt FROM {$wpdb->posts} WHERE ID > %d AND post_type NOT IN ('attachment','revision') AND post_status NOT IN ('trash','auto-draft','inherit') ORDER BY ID ASC LIMIT 200", $last ) ); // phpcs:ignore WordPress.DB
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_content, post_excerpt FROM {$wpdb->posts} WHERE ID > %d AND post_type NOT IN ('attachment','revision') AND post_status NOT IN ('trash','auto-draft','inherit','draft','pending','private') ORDER BY ID ASC LIMIT 200", $last ) ); // phpcs:ignore WordPress.DB
 			foreach ( (array) $rows as $row ) {
 				$last = (int) $row->ID;
 				self::collect( $row->post_content . ' ' . $row->post_excerpt, $names );
@@ -1148,7 +1243,7 @@ class Plakette_Image_Usage {
 		// Post meta: builder data and custom fields. The attachment's own bookkeeping (and backups of it) does not count.
 		$last = 0;
 		do {
-			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT pm.meta_id, pm.meta_key, pm.meta_value FROM {$wpdb->postmeta} pm JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_id > %d AND p.post_type NOT IN ('attachment','revision') AND p.post_status NOT IN ('trash','auto-draft') AND ( pm.meta_key IN ('_thumbnail_id','_product_image_gallery') OR pm.meta_value REGEXP %s ) ORDER BY pm.meta_id ASC LIMIT 200", $last, '\\.(jpe?g|png|webp|avif|gif)' ) ); // phpcs:ignore WordPress.DB
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT pm.meta_id, pm.meta_key, pm.meta_value FROM {$wpdb->postmeta} pm JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_id > %d AND p.post_type NOT IN ('attachment','revision') AND p.post_status NOT IN ('trash','auto-draft','draft','pending','private') AND ( pm.meta_key IN ('_thumbnail_id','_product_image_gallery') OR pm.meta_value REGEXP %s ) ORDER BY pm.meta_id ASC LIMIT 200", $last, '\\.(jpe?g|png|webp|avif|gif)' ) ); // phpcs:ignore WordPress.DB
 			foreach ( (array) $rows as $row ) {
 				$last = (int) $row->meta_id;
 				if ( '_thumbnail_id' === $row->meta_key || '_product_image_gallery' === $row->meta_key ) {
@@ -1219,8 +1314,8 @@ class Plakette_Image_Usage {
 		}
 		$like = '%' . $wpdb->esc_like( $key ) . '%';
 		$ids  = array_merge(
-			(array) $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_status IN ('publish','private','future','draft') AND post_type NOT IN ('attachment','revision','customize_changeset','oembed_cache') AND ( post_content LIKE %s OR post_content LIKE %s ) ORDER BY post_status = 'publish' DESC, post_modified DESC LIMIT 20", $like, '%wp-image-' . (int) $attachment_id . '%' ) ), // phpcs:ignore WordPress.DB
-			(array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT p.ID FROM {$wpdb->postmeta} pm JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE p.post_status IN ('publish','private','future','draft') AND p.post_type NOT IN ('attachment','revision','customize_changeset','oembed_cache') AND ( pm.meta_value LIKE %s OR ( pm.meta_key = '_thumbnail_id' AND pm.meta_value = %s ) ) LIMIT 20", $like, (string) (int) $attachment_id ) ) // phpcs:ignore WordPress.DB
+			(array) $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_status IN ('publish','future') AND post_type NOT IN ('attachment','revision','customize_changeset','oembed_cache') AND ( post_content LIKE %s OR post_content LIKE %s ) ORDER BY post_status = 'publish' DESC, post_modified DESC LIMIT 20", $like, '%wp-image-' . (int) $attachment_id . '%' ) ), // phpcs:ignore WordPress.DB
+			(array) $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT p.ID FROM {$wpdb->postmeta} pm JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE p.post_status IN ('publish','future') AND p.post_type NOT IN ('attachment','revision','customize_changeset','oembed_cache') AND ( pm.meta_value LIKE %s OR ( pm.meta_key = '_thumbnail_id' AND pm.meta_value = %s ) ) LIMIT 20", $like, (string) (int) $attachment_id ) ) // phpcs:ignore WordPress.DB
 		);
 		$out  = array();
 		foreach ( array_unique( array_map( 'intval', $ids ) ) as $id ) {

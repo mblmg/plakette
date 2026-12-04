@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.8.1] - 2026-12-04
+
+### Behoben
+- **Verkleinerte Bilder wurden weiter beanstandet** (Prüfpunkt „Bilder sind nicht unnötig groß“). Optimierungs-Plugins
+  wie CompressX legen WebP-/AVIF-Kopien an und liefern sie nach dem Browser aus, nicht nach der Größe – auch wenn die
+  Kopie größer ist als das Bild. Hatte Plakette ein Bild verkleinert, bekamen Besucher deshalb weiter die alte, große
+  Kopie (z. B. 1,1 MB AVIF statt 814 KB WebP). Plakette erneuert solche Kopien jetzt beim Verkleinern gleich mit: Eine neue
+  Kopie bleibt nur, wenn sie kleiner ist als das Bild – sonst bekommen Besucher das Bild selbst. Das klappt auch bei
+  Bildern, die sich selbst nicht weiter verkleinern lassen.
+- Die Meldung „WebP-/AVIF-Kopie liegt daneben, wird hier aber nicht ausgeliefert“ stimmte in diesem Fall nicht. Plakette
+  sagt jetzt, welche Kopie Besucher bekommen (z. B. „AVIF-Kopie von CompressX (1,1 MB) – sie ist größer als das Bild
+  selbst“). Wandelt der Server oder ein CDN ein Bild erst beim Ausliefern um, steht auch das dabei.
+- Die CompressX-Kopie eines WebP-Uploads (gleicher Dateiname im Ordner `compressx-nextgen`) wurde nicht erkannt.
+- Nach einer Verkleinerung maß Plakette bis zu einer Stunde lang noch die alte Dateigröße. Jetzt wird das Bild gleich neu
+  gemessen.
+- Bilder, die nur in Entwürfen oder privaten Seiten stehen, zählen nicht mehr als verwendet. Kein Besucher lädt sie.
+
+### Geändert
+- Bleibt ein JPEG- oder WebP-Foto nach dem Verkleinern auf 2048 Pixel noch über 350 KB, verkleinert Plakette es in Stufen
+  weiter (1920, 1600, 1280 Pixel), aber nie unter 1280 Pixel an der langen Seite. Bildgrößen, die dann größer wären als
+  das Bild, nimmt Plakette aus dem `srcset`. Die Dateien bleiben liegen, und alles lässt sich rückgängig machen.
+
 ## [1.8.0] - 2026-12-02
 
 ### Neu

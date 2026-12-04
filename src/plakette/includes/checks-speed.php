@@ -204,13 +204,16 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 	public $problem   = 'Sehr große Bilddateien';
 	public $explain   = 'Fotos direkt von Kamera oder Handy sind oft mehrere Megabyte groß und viel breiter als jeder Bildschirm. Das ist meist der größte einzelne Grund für langsame Seiten. Plakette zählt nur Bilder, die auf deiner Website wirklich verwendet werden – was nur in der Mediathek liegt, lädt kein Besucher.';
 	public $fix_label = 'Ausgewählte Bilder verkleinern';
-	public $fix_does  = 'Verkleinert die Bilder auf höchstens 2048 Pixel Breite und speichert sie platzsparend (Qualität 82 %). Der Unterschied ist mit bloßem Auge kaum zu sehen. Wird ein Bild in seinem Format nicht kleiner (typisch: Fotos als PNG mit transparenten Stellen), ersetzt Plakette es durch eine WebP-Fassung und trägt die neue Adresse überall ein, wo das Bild verwendet wird – auch in Page-Builder-Daten. Die alten Dateien bleiben liegen; alles lässt sich im Protokoll rückgängig machen.';
+	public $fix_does  = 'Verkleinert die Bilder auf höchstens 2048 Pixel Breite und speichert sie platzsparend (Qualität 82 %). Ist ein Bild danach noch sehr groß, verkleinert Plakette es in Stufen weiter – nie unter 1280 Pixel an der langen Seite. Der Unterschied ist mit bloßem Auge kaum zu sehen. WebP-/AVIF-Kopien, die ein Optimierungs-Plugin (z. B. CompressX) aus dem alten Bild gemacht hat, erneuert Plakette gleich mit – sonst bekämen Besucher weiter die alte, große Kopie. Wird ein Bild in seinem Format nicht kleiner (typisch: Fotos als PNG mit transparenten Stellen), ersetzt Plakette es durch eine WebP-Fassung und trägt die neue Adresse überall ein, wo das Bild verwendet wird – auch in Page-Builder-Daten. Die alten Dateien bleiben liegen; alles lässt sich im Protokoll rückgängig machen.';
 	public $kind      = 'items';
 	public $batch     = 2;
 	public $risk      = 'review';
 
 	const MAX_BYTES = 350000;
 	const MAX_SIDE  = 2048;
+
+	/** The fix never makes the long side of a photo smaller than this (phones need about 1070 px). */
+	const MIN_SIDE  = 1280;
 
 	/** Delivered images heavier than this (at the candidate a browser picks) are flagged. */
 	const MAX_DELIVERED = 250000;
@@ -260,7 +263,8 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			$meta  = wp_get_attachment_metadata( $id );
 			$w     = isset( $meta['width'] ) ? (int) $meta['width'] : 0;
 			$h     = isset( $meta['height'] ) ? (int) $meta['height'] : 0;
-			if ( $bytes <= self::MAX_BYTES && max( $w, $h ) <= self::MAX_SIDE ) {
+			// A big WebP/AVIF copy counts too: an optimiser hands it out instead of the file (even when it is bigger).
+			if ( $bytes <= self::MAX_BYTES && max( $w, $h ) <= self::MAX_SIDE && Plakette_Image_Delivery::modern_copy_bytes( $file ) <= self::MAX_BYTES ) {
 				continue;
 			}
 			$big[ $id ] = array( $file, $bytes, $w, $h );
@@ -334,10 +338,9 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			$sub     = isset( $delivered[ $id ] )
 				? sprintf( __( '%1$s, %2$d × %3$d px – Besucher laden %4$s', 'plakette' ), self::size( $bytes ), $w, $h, self::size( $delivered[ $id ] ) )
 				: sprintf( '%s, %d × %d px', self::size( $bytes ), $w, $h );
-			$copy    = Plakette_Image_Delivery::modern_copy_bytes( $file );
-			if ( $copy ) {
-				/* translators: %s: size */
-				$sub .= ' · ' . sprintf( __( 'WebP-/AVIF-Kopie liegt daneben (%s), wird hier aber nicht ausgeliefert', 'plakette' ), self::size( $copy ) );
+			$note = self::copy_note( $file, $bytes, $delivered[ $id ] ?? 0 );
+			if ( '' !== $note ) {
+				$sub .= ' · ' . $note;
 			}
 			$items[] = array(
 				'id'     => 'att:' . $id,
@@ -427,6 +430,105 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		return false;
 	}
 
+	/**
+	 * What the WebP/AVIF copies of a big library file mean for visitors, for the item line:
+	 *  - the copy a modern browser gets is bigger than the file (or older – made before the file was shrunk):
+	 *    optimisers deliver it anyway, the fix renews it;
+	 *  - a smaller copy exists, but visitors were measured with more bytes: it is not delivered here;
+	 *  - no copy, but visitors get more bytes than the file has: the server/CDN converts on the fly.
+	 */
+	private static function copy_note( $file, $bytes, $delivered ) {
+		$copies = Plakette_Image_Delivery::modern_copies( $file );
+		$served = '';
+		foreach ( array( 'avif', 'webp' ) as $f ) {
+			foreach ( $copies as $c => $b ) {
+				if ( '' === $served && Plakette_Image_Delivery::copy_format( $c ) === $f ) {
+					$served = $c;
+				}
+			}
+		}
+		if ( '' !== $served ) {
+			$cb    = $copies[ $served ];
+			$fmt   = Plakette_Image_Delivery::label( Plakette_Image_Delivery::copy_format( $served ) );
+			$owner = Plakette_Image_Delivery::copy_owner( $served );
+			/* translators: 1: AVIF/WebP, 2: size, 3: " von CompressX" or "" */
+			$what  = sprintf( __( '%1$s-Kopie%3$s (%2$s)', 'plakette' ), $fmt, self::size( $cb ), '' !== $owner ? ' ' . sprintf( __( 'von %s', 'plakette' ), $owner ) : '' );
+			$stale = filemtime( $served ) < filemtime( $file );
+			$why   = $cb >= $bytes ? __( 'sie ist größer als das Bild selbst', 'plakette' ) : __( 'sie ist veraltet (älter als das Bild)', 'plakette' );
+			$got   = $delivered && abs( $delivered - $cb ) <= $cb * 0.03;
+			if ( $delivered && ! $got ) {
+				/* translators: %s: "AVIF-Kopie (120 KB)" */
+				return sprintf( __( '%s liegt daneben, wird hier aber nicht ausgeliefert', 'plakette' ), $what );
+			}
+			if ( $got && ( $cb >= $bytes || $stale ) ) {
+				/* translators: 1: "AVIF-Kopie von CompressX (1,1 MB)", 2: reason */
+				return sprintf( __( 'Browser bekommen die %1$s – %2$s. Beim Verkleinern erneuert Plakette die Kopie.', 'plakette' ), $what, $why );
+			}
+			if ( $cb >= $bytes || $stale ) {
+				/* translators: 1: "AVIF-Kopie von CompressX (1,1 MB)", 2: reason */
+				return sprintf( __( 'Die %1$s wird von Optimierungs-Plugins trotzdem ausgeliefert – %2$s. Beim Verkleinern erneuert Plakette die Kopie.', 'plakette' ), $what, $why );
+			}
+			/* translators: %s: "AVIF-Kopie (120 KB)" */
+			return sprintf( __( '%s liegt daneben', 'plakette' ), $what );
+		}
+		if ( $delivered > $bytes * 1.05 ) {
+			return __( 'Server oder CDN wandeln das Bild beim Ausliefern um – das Ergebnis ist größer als die Datei', 'plakette' );
+		}
+		return '';
+	}
+
+	/**
+	 * Renews the WebP/AVIF copies of an attachment that are older than their file (made before it was shrunk) or not
+	 * smaller than it – whoever made them (CompressX, Converter for Media, EWWW …): optimisers deliver a copy by the
+	 * Accept header, not by its size. A new copy is kept only when it is smaller than the file; otherwise the copy is
+	 * removed and the server delivers the file itself. Old copies are backed up for the undo.
+	 *
+	 * @return array [ renewed copies, bytes visitors save ]
+	 */
+	public static function refresh_copies( $id, array &$undo ) {
+		$n     = 0;
+		$saved = 0;
+		foreach ( Plakette_Modern_Images::attachment_files( $id ) as $src ) {
+			clearstatcache( true, $src );
+			$sb = (int) filesize( $src );
+			foreach ( Plakette_Image_Delivery::modern_copies( $src ) as $copy => $cb ) {
+				if ( $cb < $sb && filemtime( $copy ) >= filemtime( $src ) ) {
+					continue;
+				}
+				$backup = Plakette_Env::backup_dir() . '/images/copies/' . $id . '-' . substr( md5( $copy ), 0, 8 ) . '-' . wp_basename( $copy );
+				if ( ! wp_mkdir_p( dirname( $backup ) ) || ! @copy( $copy, $backup ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+					continue;
+				}
+				$undo[] = array( 'file_restore', $copy, $backup );
+				wp_delete_file( $copy );
+				$new = Plakette_Modern_Images::encode_copy( $src, $copy, Plakette_Image_Delivery::copy_format( $copy ) );
+				if ( $new && $new >= $sb ) {
+					wp_delete_file( $copy );
+					$new = 0;
+				}
+				++$n;
+				$saved += max( 0, $cb - ( $new ? $new : $sb ) );
+			}
+		}
+		return array( $n, $saved );
+	}
+
+	/** Addresses of all files of an attachment (to measure them again). */
+	private static function urls( $id ) {
+		$url = wp_get_attachment_url( $id );
+		if ( ! $url ) {
+			return array();
+		}
+		$out  = array( $url );
+		$meta = wp_get_attachment_metadata( $id );
+		foreach ( (array) ( $meta['sizes'] ?? array() ) as $s ) {
+			if ( ! empty( $s['file'] ) ) {
+				$out[] = dirname( $url ) . '/' . $s['file'];
+			}
+		}
+		return $out;
+	}
+
 	/** "bild-1536x1231.jpg.webp – 296 KB am Handy" for a heavy library image (the file really loaded). */
 	private static function delivered_names( array $row ) {
 		$name = fn( $u ) => rawurldecode( wp_basename( (string) wp_parse_url( $u, PHP_URL_PATH ) ) );
@@ -447,9 +549,10 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 	}
 
 	public function fix( array $req, array &$undo ) {
-		$saved  = 0;
-		$done   = 0;
-		$webp   = 0;
+		$saved   = 0;
+		$done    = 0;
+		$renewed = 0;
+		$webp    = 0;
 		$places = 0;
 		$left   = array();
 		foreach ( (array) ( isset( $req['items'] ) ? $req['items'] : array() ) as $item ) {
@@ -462,11 +565,20 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 				$left[] = sprintf( __( 'Bild #%d: Datei nicht gefunden', 'plakette' ), $id );
 				continue;
 			}
-			$name = wp_basename( $file );
-			$res  = $this->shrink( $id, $file, $undo );
+			$name  = wp_basename( $file );
+			$urls  = self::urls( $id );
+			$res   = $this->shrink( $id, $file, $undo );
+			// Copies made from the old file would still be delivered: renew them (also when the file itself stays).
+			$fresh = self::refresh_copies( $id, $undo );
+			Plakette_Image_Delivery::forget( array_merge( $urls, self::urls( $id ) ) );
 			if ( is_array( $res ) ) {
 				$saved += $res[0];
 				++$done;
+				continue;
+			}
+			if ( $fresh[0] ) {
+				$saved += $fresh[1];
+				++$renewed;
 				continue;
 			}
 			// Not smaller in its own format (PNG photo with transparency, an already optimised file): WebP instead.
@@ -485,6 +597,10 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			/* translators: %d: number */
 			$parts[] = sprintf( _n( '%d Bild verkleinert', '%d Bilder verkleinert', $done, 'plakette' ), $done );
 		}
+		if ( $renewed ) {
+			/* translators: %d: number */
+			$parts[] = sprintf( _n( 'bei %d Bild die WebP-/AVIF-Kopien erneuert', 'bei %d Bildern die WebP-/AVIF-Kopien erneuert', $renewed, 'plakette' ), $renewed );
+		}
 		if ( $webp ) {
 			/* translators: 1: number, 2: number of places */
 			$parts[] = sprintf( _n( '%d Bild durch WebP ersetzt', '%d Bilder durch WebP ersetzt', $webp, 'plakette' ), $webp )
@@ -493,40 +609,68 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		}
 		$msg = $parts
 			/* translators: 1: what was done, 2: size */
-			? sprintf( __( '%1$s, %2$s gespart.', 'plakette' ), implode( ', ', $parts ), self::size( $saved ) )
+			? sprintf( __( '%1$s, %2$s gespart.', 'plakette' ), ucfirst( implode( ', ', $parts ) ), self::size( $saved ) )
 			: __( 'Kein Bild geändert.', 'plakette' );
 		if ( $left ) {
 			/* translators: %s: list */
 			$msg .= ' ' . sprintf( __( 'Nicht möglich: %s', 'plakette' ), implode( '; ', $left ) );
 		}
-		if ( ! $done && ! $webp ) {
+		if ( ! $done && ! $webp && ! $renewed ) {
 			return new WP_Error( 'plakette_images', $msg );
 		}
 		return $msg;
 	}
 
 	/**
-	 * Smaller file in the same format (resize + quality 82), original backed up.
+	 * Smaller file in the same format (resize + quality 82), original backed up. At most MAX_SIDE px; when the file is
+	 * still heavier than MAX_BYTES, JPEG/WebP go down in steps (1920, 1600, 1280 px – never below MIN_SIDE, a phone
+	 * screen needs about 1070 px). Generated sizes that are now bigger than the file leave the srcset (their files
+	 * stay for pages that link them directly).
 	 *
 	 * @return array|string [ saved bytes ] or the reason why not
 	 */
 	private function shrink( $id, $file, array &$undo ) {
+		clearstatcache( true, $file );
 		$before = filesize( $file );
-		$editor = wp_get_image_editor( $file );
-		if ( is_wp_error( $editor ) ) {
+		$probe  = wp_get_image_editor( $file );
+		if ( is_wp_error( $probe ) ) {
 			return __( 'kann nicht bearbeitet werden.', 'plakette' );
 		}
-		$size = $editor->get_size();
-		if ( max( $size['width'], $size['height'] ) > self::MAX_SIDE ) {
-			$editor->resize( self::MAX_SIDE, self::MAX_SIDE, false );
+		$size    = $probe->get_size();
+		$long    = max( $size['width'], $size['height'] );
+		$targets = array( min( $long, self::MAX_SIDE ) );
+		// PNG: no steps – a PNG photo becomes WebP instead (to_webp), which saves far more than fewer pixels.
+		foreach ( 'image/png' === get_post_mime_type( $id ) ? array() : array( 1920, 1600, self::MIN_SIDE ) as $step ) {
+			if ( $step < end( $targets ) ) {
+				$targets[] = $step;
+			}
 		}
-		$editor->set_quality( 82 );
 		$tmp    = $file . '.plakette-tmp.' . pathinfo( $file, PATHINFO_EXTENSION );
-		$result = $editor->save( $tmp, get_post_mime_type( $id ) );
-		if ( is_wp_error( $result ) || ! file_exists( $tmp ) ) {
-			return __( 'Speichern fehlgeschlagen.', 'plakette' );
+		$result = null;
+		foreach ( $targets as $i => $target ) {
+			$editor = 0 === $i ? $probe : wp_get_image_editor( $file );
+			if ( is_wp_error( $editor ) ) {
+				break;
+			}
+			if ( $target < $long ) {
+				$editor->resize( $target, $target, false );
+			}
+			$editor->set_quality( 82 );
+			if ( is_file( $tmp ) ) {
+				wp_delete_file( $tmp );
+			}
+			$result = $editor->save( $tmp, get_post_mime_type( $id ) );
+			if ( is_wp_error( $result ) || ! file_exists( $tmp ) ) {
+				return __( 'Speichern fehlgeschlagen.', 'plakette' );
+			}
+			clearstatcache( true, $tmp );
+			if ( filesize( $tmp ) <= self::MAX_BYTES ) {
+				break;
+			}
 		}
-		clearstatcache();
+		if ( ! is_array( $result ) || ! file_exists( $tmp ) ) {
+			return __( 'kann nicht bearbeitet werden.', 'plakette' );
+		}
 		$after = filesize( $tmp );
 		// Less than 10 % gained is not worth a changed file.
 		if ( $after > $before * 0.9 ) {
@@ -547,6 +691,11 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			$meta['width']    = $result['width'];
 			$meta['height']   = $result['height'];
 			$meta['filesize'] = $after;
+			foreach ( (array) ( $meta['sizes'] ?? array() ) as $name => $s ) {
+				if ( (int) ( $s['width'] ?? 0 ) > $result['width'] || (int) ( $s['height'] ?? 0 ) > $result['height'] ) {
+					unset( $meta['sizes'][ $name ] );
+				}
+			}
 			wp_update_attachment_metadata( $id, $meta );
 		}
 		return array( $before - $after );
