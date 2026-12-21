@@ -72,15 +72,24 @@ Kopie nach dem Accept-Header aus, **nicht nach der Größe** – AVIF vor WebP, 
 (`modern_copy_bytes()` = die ausgelieferte Kopie, nicht die kleinste). `speed_images` zählt deshalb auch Bilder mit großer Kopie,
 und der Fix ruft nach `shrink()` immer `Plakette_Check_Large_Images::refresh_copies()` auf: Kopien, die älter als ihre Datei
 oder nicht kleiner sind, werden neu erzeugt (bleiben nur, wenn kleiner) – sonst bekämen Besucher nach dem Verkleinern weiter
-die alte Kopie. `shrink()` geht bei JPEG/WebP über 350 KB bis `MIN_SIDE` (1920 px, scharf im Vollbild auf Full HD) herunter und nimmt dabei größere
+die alte Kopie. `shrink()` verkleinert auf die gewählte Auflösung (`Plakette_Image_Limit::side()`, nie darunter) und nimmt dabei größere
 Bildgrößen aus dem srcset. Gemessene Auslieferungen (Transient je URL) gelten nur, solange die Datei nicht neuer ist;
 `Plakette_Image_Delivery::forget()` löscht sie nach einem Fix. Bilder, die nur in Entwürfen/privaten Seiten stehen, gelten als
 unbenutzt. Test: `wp eval-file tests/image-copies.php`.
-Kein Mangel ist ein Bild, dessen WebP-/AVIF-Kopie Besucher bekommen, wenn seine lange Seite höchstens `MIN_SIDE` hat (oder das Bild
-selbst WebP ist) und mit höchstens 500 KB ankommt (`screen_sized()` – kleiner nur mit sichtbarem Verlust, der Fix könnte nichts tun).
+Kein Mangel ist ein Bild, dessen WebP-/AVIF-Kopie Besucher bekommen, wenn seine lange Seite in der gewählten Grenze liegt (oder das Bild
+selbst WebP ist) und mit höchstens 500 KB × `factor()` ankommt (`screen_sized()` – kleiner nur mit sichtbarem Verlust, der Fix könnte nichts tun).
 Kommt kein beanstandetes Bild schwerer als 500 KB an, ist `speed_images` ein Hinweis (`warn`), kein erheblicher Mangel.
 Bleibt ein JPEG nach dem Verkleinern über 350 KB und liefert niemand eine WebP-Kopie aus (`served_modern()`), ersetzt der Fix es
 gleich durch WebP. Test: `wp eval-file tests/image-screen.php`.
+
+**Bildauflösung (`Plakette_Image_Limit`, `modules/images.php`):** Der Nutzer legt fest, wie groß Bilder sein dürfen (Einstellung
+`performance.image_max`: `1920` Standard, `2560`, `3840`, `none`). Die Auswahl mit Empfehlungen je Art der Website steht im Prüfpunkt
+`speed_images` (Ergebnis-Extra `choice`, admin.js › `choiceForm()`, für andere Prüfungen wiederverwendbar) und in den Einstellungen.
+Sie bestimmt Befund, Ziel des Fixes, Byte-Grenzen (`factor()`), 7 % Toleranz (`fits()`) und hebt `big_image_size_threshold` für neue
+Uploads an. `speed_images` ist **nie** `safe`; bei höherer Grenze als 1920 ist es auch `speed_webp` nicht (Kopien sind verlustbehaftet).
+Test: `wp eval-file tests/image-limit.php`.
+Zwischenspeicher je Kontext immer mit `WeakMap`, nie mit `spl_object_id()`: PHP vergibt die Nummer freigegebener Objekte neu – die
+Neuprüfung nach einem Fix bekam dadurch die Analyse von vorher.
 
 ## CDN-Dateien
 `Plakette_Performance::fetch_asset()` lädt bei CSS die Dateien hinter `url()` mit (gleiches CDN oder relativ; Schriften und Bilder,
@@ -124,6 +133,7 @@ Vom Auftraggeber ausdrücklich verlangt. `tests/run.php?step=features` (läuft i
 fehlen“) prüft, dass es sie gibt und dass sie wirken – der Test muss „keine“ melden.
 - **Vorladen (Preload)** – `includes/modules/preload.php`, Einstellungen › „Bilder und lokale Kopien“:
   `preload_fonts` (+ `preload_fonts_max`), `preload_cdn`, `preload_extra`. Nur Dateien der eigenen Domain.
+- **Bilder nie automatisch verkleinern, Auflösung wählbar** – `speed_images` ist keine sichere Korrektur; `performance.image_max`.
 - **Besucherstatistik einschalten** – Einstellungen › „Besucherstatistik“ (`stats.enabled`), zusätzlich zum Modul `stats`.
 
 ## Regeln für Prüfungen

@@ -107,6 +107,15 @@ if ( 'audit' === $step ) {
 	$need( false === apply_filters( 'plakette_fonts_preload', true ) || ! Plakette_Preload::options()['preload_fonts'], 'font preload can be switched off' );
 	false === $before ? delete_option( Plakette_Settings::OPTION ) : update_option( Plakette_Settings::OPTION, $before, false );
 	Plakette_Settings::flush_cache();
+	// --- images are never shrunk by "safe fixes"; the owner sets the resolution limit
+	$need( isset( $fields['performance.image_max'] ), 'setting performance.image_max' );
+	$need( 'review' === Plakette_Auditor::get( 'speed_images' )->risk, 'speed_images is not a safe fix' );
+	Plakette_Settings::save( 'performance', array( 'image_max' => '3840' ) );
+	$need( 3840 === Plakette_Image_Limit::side() && 3840 === apply_filters( 'big_image_size_threshold', 2560, array( 1, 1 ), '', 0 ), 'image limit 3840 px' );
+	$need( 'review' === Plakette_Auditor::get( 'speed_webp' )->risk, 'speed_webp not safe with a raised limit' );
+	false === $before ? delete_option( Plakette_Settings::OPTION ) : update_option( Plakette_Settings::OPTION, $before, false );
+	Plakette_Settings::flush_cache();
+	$need( 2560 === apply_filters( 'big_image_size_threshold', 2560, array( 1, 1 ), '', 0 ), 'WordPress limit untouched by default' );
 	// --- areas
 	$need( array( 'legal', 'security', 'speed', 'seo' ) === array_keys( Plakette_Auditor::areas() ), 'areas legal/security/speed/seo' );
 	foreach ( array( 'legal_imprint', 'legal_privacy_policy', 'privacy_consent', 'a11y_zoom' ) as $id ) {

@@ -602,7 +602,9 @@ class Plakette_Image_Delivery {
 
 	private static $probes = array();
 	private static $count  = 0;
-	private static $ctx    = array();
+	/** @var WeakMap|null analysis per context – not keyed by spl_object_id(): PHP reuses the ids of freed objects, so the
+	 * check after a fix could get the analysis from before it. */
+	private static $ctx    = null;
 
 	/* ------------------------------------------------------------------ plugins */
 
@@ -995,9 +997,9 @@ class Plakette_Image_Delivery {
 
 	/** Analysis of home + sample pages, once per audit. Also stored for the HTML transform. */
 	public static function for_context( Plakette_Context $ctx ) {
-		$key = spl_object_id( $ctx );
-		if ( isset( self::$ctx[ $key ] ) ) {
-			return self::$ctx[ $key ];
+		self::$ctx ??= new WeakMap();
+		if ( isset( self::$ctx[ $ctx ] ) ) {
+			return self::$ctx[ $ctx ];
 		}
 		$images = array();
 		$seen   = array();
@@ -1030,7 +1032,7 @@ class Plakette_Image_Delivery {
 			),
 			false
 		);
-		return self::$ctx[ $key ] = $images;
+		return self::$ctx[ $ctx ] = $images;
 	}
 
 	/** Raster images only (no SVG/GIF, nothing unknown). */
@@ -1375,3 +1377,121 @@ class Plakette_Image_Usage {
 }
 
 add_action( 'plakette_boot', array( 'Plakette_Image_Usage', 'boot' ) );
+
+/**
+ * How big may photos be on this website? Chosen by the owner in the check „Bilder sind nicht unnötig groß“ or in the
+ * settings (performance.image_max): 1920 (standard), 2560, 3840 or none. It decides
+ *  - which images speed_images reports and how far its fix shrinks (never below, never automatically),
+ *  - how many bytes an image may have: more pixels need more bytes (factor()),
+ *  - whether speed_webp still counts as a "safe" fix: a site that asks for high resolution decides on (lossy) copies itself,
+ *  - WordPress' own limit for new uploads (2560 px) when more is wanted.
+ */
+class Plakette_Image_Limit {
+
+	const KEY     = 'image_max';
+	const DEFAULT = '1920';
+
+	public static function boot() {
+		add_filter( 'big_image_size_threshold', array( __CLASS__, 'threshold' ), 20 );
+	}
+
+	/** Value => [ label, for which websites, consequence ]. */
+	public static function options() {
+		return array(
+			'1920' => array(
+				__( '1920 Pixel (Full HD)', 'plakette' ),
+				__( 'Firmen, Handwerk, Praxen, Vereine, Blogs und die meisten Shops', 'plakette' ),
+				__( 'Scharf in voller Breite auf einem Full-HD-Monitor, schnell am Handy. Das passt für die meisten Websites.', 'plakette' ),
+			),
+			'2560' => array(
+				__( '2560 Pixel (WQHD)', 'plakette' ),
+				__( 'Hotels, Architektur, Mode, Portfolios und Seiten mit großen Titelbildern', 'plakette' ),
+				__( 'Scharf auch auf größeren Monitoren. Die Bilder wiegen grob anderthalbmal so viel.', 'plakette' ),
+			),
+			'3840' => array(
+				__( '3840 Pixel (4K)', 'plakette' ),
+				__( 'Medienkunst, Fotografie, Museen und Galerien, bei denen Bilder im Vollbild wirken sollen', 'plakette' ),
+				__( 'Scharf im Vollbild auf 4K- und vielen Retina-Bildschirmen. Die Bilder wiegen grob das Dreifache, am Handy dauert das Laden spürbar länger.', 'plakette' ),
+			),
+			'none' => array(
+				__( 'Keine Grenze', 'plakette' ),
+				__( 'Wenn Besucher das Original brauchen, z. B. zum Hineinzoomen oder als Druckvorlage', 'plakette' ),
+				__( 'Plakette verringert nie die Auflösung und meldet nur noch sehr schwere Dateien. „Verkleinern“ komprimiert dann nur.', 'plakette' ),
+			),
+		);
+	}
+
+	/** @return string key of options(). Reads the option directly: Settings::get() would build all info panels. */
+	public static function get() {
+		Plakette_Modules::note_read( 'set:performance' );
+		$all = get_option( Plakette_Settings::OPTION, array() );
+		$v   = is_array( $all ) && isset( $all['performance'][ self::KEY ] ) ? (string) $all['performance'][ self::KEY ] : self::DEFAULT;
+		return isset( self::options()[ $v ] ) ? $v : self::DEFAULT;
+	}
+
+	/** Longest side in pixels (PHP_INT_MAX = no limit). */
+	public static function side() {
+		$v = (int) self::get();
+		return $v > 0 ? $v : PHP_INT_MAX;
+	}
+
+	/** Is an image of this size within the limit? 7 % tolerance: WordPress' own 2048 px size is fine at 1920. */
+	public static function fits( $long ) {
+		return PHP_INT_MAX === self::side() || $long <= self::side() * 1.07;
+	}
+
+	/** Byte limits are multiplied by this. */
+	public static function factor() {
+		return array( '1920' => 1, '2560' => 1.6, '3840' => 3, 'none' => 4 )[ self::get() ];
+	}
+
+	/** Has the owner asked for more than the standard? */
+	public static function raised() {
+		return self::DEFAULT !== self::get();
+	}
+
+	/** "höchstens 1920 px groß" for sentences. */
+	public static function text() {
+		/* translators: %d: pixels */
+		return PHP_INT_MAX === self::side() ? __( 'ohne Größengrenze', 'plakette' ) : sprintf( __( 'höchstens %d px groß', 'plakette' ), self::side() );
+	}
+
+	/** WordPress shrinks new uploads to 2560 px – raise that when the owner wants more (never lower it). */
+	public static function threshold( $px ) {
+		if ( ! $px || ! self::raised() ) {
+			return $px;
+		}
+		return PHP_INT_MAX === self::side() ? false : max( (int) $px, self::side() );
+	}
+
+	/** Setting under „Bilder und lokale Kopien“. */
+	public static function field() {
+		return array(
+			'key'     => self::KEY,
+			'label'   => __( 'Größte Bildauflösung (lange Seite)', 'plakette' ),
+			'type'    => 'select',
+			'options' => array_map( fn( $o ) => $o[0], self::options() ),
+			'default' => self::DEFAULT,
+			'help'    => __( 'Gilt für den Prüfpunkt „Bilder sind nicht unnötig groß“. Dort steht auch, welche Grenze zu welcher Art Website passt.', 'plakette' ),
+		);
+	}
+
+	/** Choice with recommendations inside the check (admin.js › choiceForm()). */
+	public static function choice() {
+		$out = array();
+		foreach ( self::options() as $v => $o ) {
+			$out[] = array( 'value' => (string) $v, 'label' => $o[0], 'who' => $o[1], 'text' => $o[2] );
+		}
+		return array(
+			'section' => 'performance',
+			'key'     => self::KEY,
+			'value'   => self::get(),
+			'title'   => __( 'Wie groß dürfen Bilder auf deiner Website sein?', 'plakette' ),
+			'intro'   => __( 'Gemeint ist die lange Seite. Such dir aus, was zu deiner Website passt. Beim Speichern wird kein Bild verändert: Plakette verkleinert nur Bilder, die du in diesem Prüfpunkt selbst auswählst.', 'plakette' ),
+			'help'    => __( 'WordPress verkleinert neue Uploads von sich aus auf 2560 Pixel. Wählst du mehr, hebt Plakette diese Grenze für neue Uploads an. Bilder, die WordPress schon verkleinert hat, musst du dafür neu hochladen.', 'plakette' ),
+			'options' => $out,
+		);
+	}
+}
+
+add_action( 'plakette_boot', array( 'Plakette_Image_Limit', 'boot' ) );

@@ -1052,7 +1052,7 @@ class Plakette_Performance {
 		$sections['performance'] = array(
 			'title'  => __( 'Bilder und lokale Kopien', 'plakette' ),
 			'desc'   => __( 'Welche Bildformate dein Server erzeugen kann und was Plakette von fremden Servern auf deine Website geholt hat. Eingeschaltet werden diese Funktionen über die Prüfpunkte; abschalten kannst du sie im Protokoll mit „Rückgängig“. Ungenutzte Kopien räumt Plakette nach 30 Tagen automatisch weg.', 'plakette' ),
-			'fields' => array_merge( class_exists( 'Plakette_Preload' ) ? Plakette_Preload::fields() : array(), array(
+			'fields' => array_merge( array( Plakette_Image_Limit::field() ), class_exists( 'Plakette_Preload' ) ? Plakette_Preload::fields() : array(), array(
 				array(
 					'key'   => 'images_info',
 					'label' => __( 'Moderne Bildformate (AVIF/WebP)', 'plakette' ),

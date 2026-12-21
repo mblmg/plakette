@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.9.0] - 2026-12-21
+
+### Neu
+- **Du legst fest, wie groß Bilder sein dürfen.** Im Prüfpunkt „Bilder sind nicht unnötig groß“ wählst du 1920, 2560 oder
+  3840 Pixel oder keine Grenze. Dabei steht, welche Auflösung zu welcher Art Website passt, z. B. 3840 Pixel für Medienkunst
+  und Fotografie. Plakette meldet und verkleinert Bilder dann nach dieser Grenze. Beim Speichern wird kein Bild verändert.
+  Die Einstellung steht auch unter Einstellungen › „Bilder und lokale Kopien“. Standard bleibt 1920 Pixel.
+- Bei 3840 Pixeln oder ohne Grenze verkleinert WordPress neue Uploads nicht mehr auf 2560 Pixel.
+
+### Geändert
+- Die sicheren Korrekturen verringern nie die Auflösung deiner Bilder, und das steht jetzt auch beim Knopf. Hast du eine höhere
+  Grenze als 1920 Pixel gewählt, gehören auch die stärker komprimierten WebP-/AVIF-Kopien nicht mehr dazu.
+- Bilder bis 7 % über der Grenze sind kein Mangel, z. B. die 2048-Pixel-Größe von WordPress bei 1920 Pixeln.
+
+### Behoben
+- **Nach einer Korrektur an Bildern wertete die neue Prüfung manchmal noch den alten Stand der Seite aus.** Der Prüfpunkt blieb
+  dann offen, obwohl alles erledigt war.
+
 ## [1.8.3] - 2026-12-21
 
 ### Geändert

@@ -3,7 +3,7 @@
  * Test: a big library JPEG whose WebP copy visitors get is already screen sized (paradise-hair.de, 2026-12-21:
  * 1280 × 1280 photo, JPEG 384 KB, WebP copy 304 KB – even at quality 80 still 295 KB).
  *  - it is not a defect any more (note "kein Mangel", no item),
- *  - a similar photo at 2000 px long side still is one (the fix can shrink it),
+ *  - a similar photo at 2400 px long side still is one (the fix can shrink it),
  *  - findings that arrive with at most 500 KB are a note (warn), not a serious defect (fail).
  *
  * Run: cd wordpress && wp eval-file ../plakette/tests/image-screen.php
@@ -22,12 +22,12 @@ require_once ABSPATH . 'wp-admin/includes/image.php';
 
 $up    = wp_upload_dir();
 $tag   = strtolower( wp_generate_password( 4, false, false ) );
-$noisy = function ( $w, $h, $seed ) {
+$noisy = function ( $w, $h, $seed, $noise = 40 ) {
 	$im = imagecreatetruecolor( $w, $h );
 	mt_srand( $seed );
 	for ( $y = 0; $y < $h; $y += 2 ) {
 		for ( $x = 0; $x < $w; $x += 2 ) {
-			$n = mt_rand( 0, 40 );
+			$n = mt_rand( 0, $noise );
 			$c = imagecolorallocate( $im, ( (int) ( $x / 7 ) + $n ) % 256, ( (int) ( $y / 5 ) + $n ) % 256, 120 + ( $n % 60 ) );
 			imagefilledrectangle( $im, $x, $y, $x + 1, $y + 1, $c );
 		}
@@ -57,7 +57,7 @@ $pic = function ( $jpg ) use ( $up ) {
 };
 
 list( $id1, $jpg1 ) = $make( 1440, 1920, 'plk-screen-' . $tag );
-list( $id2, $jpg2 ) = $make( 1500, 2000, 'plk-screen-big-' . $tag );
+list( $id2, $jpg2 ) = $make( 1800, 2400, 'plk-screen-big-' . $tag );
 $sizes = sprintf( 'JPEG %s / WebP %s, JPEG %s / WebP %s', size_format( filesize( $jpg1 ) ), size_format( filesize( $jpg1 . '.webp' ) ), size_format( filesize( $jpg2 ) ), size_format( filesize( $jpg2 . '.webp' ) ) );
 $ok( filesize( $jpg1 ) > 350000 && filesize( $jpg1 . '.webp' ) > 250000 && filesize( $jpg1 . '.webp' ) < filesize( $jpg1 ), 'Testbilder: ' . $sizes );
 
@@ -79,7 +79,7 @@ foreach ( (array) ( $r['items'] ?? array() ) as $it ) {
 $notes = implode( ' | ', (array) ( $r['notes'] ?? array() ) );
 $ok( ! isset( $items[ 'att:' . $id1 ] ), '1440 × 1920 mit WebP-Kopie, Full-HD-Größe: kein Mangel' );
 $ok( str_contains( $notes, wp_basename( $jpg1 ) ) && str_contains( $notes, 'kein Mangel' ), 'Hinweis nennt das Bild' );
-$ok( isset( $items[ 'att:' . $id2 ] ), '2000 px lang mit gleich schwerer Kopie: weiter beanstandet (Fix kann verkleinern)' );
+$ok( isset( $items[ 'att:' . $id2 ] ), '2400 px lang mit gleich schwerer Kopie: weiter beanstandet (Fix kann verkleinern)' );
 $big_only = array_diff( array_keys( $items ), array( 'att:' . $id2 ) );
 if ( ! $big_only ) {
 	$ok( 'warn' === $r['status'], 'unter 500 KB ausgeliefert: Hinweis statt erheblicher Mangel (Status ' . $r['status'] . ')' );
@@ -89,7 +89,7 @@ if ( ! $big_only ) {
 
 // A JPEG that stays heavy at Full HD size and has no WebP copy: one click must settle it (WebP), never below 1920 px.
 $jpg3 = $up['path'] . '/plk-screen-one-' . $tag . '.jpg';
-imagejpeg( $noisy( 1800, 2400, 11 ), $jpg3, 95 );
+imagejpeg( $noisy( 1800, 2400, 11, 10 ), $jpg3, 95 );
 $id3  = wp_insert_attachment( array( 'post_mime_type' => 'image/jpeg', 'post_title' => 'plk screen', 'post_status' => 'inherit' ), $jpg3 );
 wp_update_attachment_metadata( $id3, wp_generate_attachment_metadata( $id3, $jpg3 ) );
 foreach ( Plakette_Image_Delivery::modern_copies( $jpg3 ) as $c => $b ) {
@@ -109,6 +109,12 @@ $m3 = wp_get_attachment_metadata( $id3 );
 $ok( 1920 === max( $m3['width'], $m3['height'] ), 'auf 1920 px verkleinert (' . $m3['width'] . ' × ' . $m3['height'] . ', ' . wp_basename( get_attached_file( $id3 ) ) . ', ' . size_format( filesize( get_attached_file( $id3 ) ) ) . ')' );
 Plakette_Image_Usage::flush();
 $ok( ! in_array( 'att:' . $id3, $ids(), true ), 'nach einem Klick erledigt' );
+// Two contexts one after the other must never share the analysis (PHP reuses the object id of a freed context).
+$see = fn() => implode( ' ', array_column( Plakette_Image_Delivery::for_context( new Plakette_Context() ), 'fallback' ) );
+$see();
+wp_update_post( array( 'ID' => $page, 'post_content' => $pic( $jpg1 ) ) );
+Plakette_Page_Cache::purge_all();
+$ok( str_contains( $see(), wp_basename( $jpg1 ) ), 'Neuprüfung sieht den neuen Stand der Seite, nicht den alten' );
 $err = Plakette_Log::apply_ops( $undo );
 clearstatcache();
 $ok( ! $err && get_attached_file( $id3 ) === $jpg3 && md5_file( $jpg3 ) === $md5, 'Rückgängig: Original zurück' );

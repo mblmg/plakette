@@ -1044,6 +1044,38 @@
 	font-size: 13px;
 	color: var(--ink-soft);
 }
+.plk-choice {
+	margin: 14px 0 18px;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+	max-width: 56em;
+}
+.plk-choice legend { padding: 0; margin: 0 0 4px; font-weight: 700; font-size: 16px; }
+.plk-choice-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+	gap: 10px;
+	margin: 10px 0;
+}
+.plk-choice-card {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 10px;
+	padding: 12px;
+	border: 1.5px solid #a9b7c6;
+	border-radius: 6px;
+	background: var(--white);
+	cursor: pointer;
+}
+.plk-choice-card:has(input:checked) { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.plk-choice-card:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.plk-choice-card input { margin: 3px 0 0; }
+.plk-choice-who,
+.plk-choice-text { display: block; margin-top: 3px; font-size: 14px; }
+.plk-choice-text { color: var(--ink-soft); }
+.plk-choice-now { font-size: 13px; color: var(--pass); }
+.plk-choice .plk-btn { margin-top: 10px; }
 .plk-req { color: var(--major); }
 .plk-switch {
 	display: inline-flex;

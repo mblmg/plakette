@@ -130,8 +130,8 @@ echo 'Meldung: ' . ( is_wp_error( $msg ) ? 'FEHLER ' . $msg->get_error_message()
 $ok( is_string( $msg ), 'Fix ohne Fehler' );
 clearstatcache();
 $m1 = wp_get_attachment_metadata( $id1 );
-$ok( filesize( $jpg ) <= Plakette_Check_Large_Images::MAX_BYTES || max( $m1['width'], $m1['height'] ) === Plakette_Check_Large_Images::MIN_SIDE, 'JPEG verkleinert (' . $m1['width'] . '×' . $m1['height'] . ', ' . size_format( filesize( $jpg ) ) . ')' );
-$ok( max( $m1['width'], $m1['height'] ) >= Plakette_Check_Large_Images::MIN_SIDE, 'nie unter 1920 px' );
+$ok( filesize( $jpg ) <= Plakette_Check_Large_Images::MAX_BYTES || max( $m1['width'], $m1['height'] ) === Plakette_Image_Limit::side(), 'JPEG verkleinert (' . $m1['width'] . '×' . $m1['height'] . ', ' . size_format( filesize( $jpg ) ) . ')' );
+$ok( max( $m1['width'], $m1['height'] ) >= Plakette_Image_Limit::side(), 'nie unter 1920 px' );
 $bigger = array_filter( (array) $m1['sizes'], fn( $s ) => $s['width'] > $m1['width'] || $s['height'] > $m1['height'] );
 $ok( ! $bigger, 'keine Bildgröße größer als das Original mehr im srcset' );
 $ok( ! is_file( $avif1 ) || filesize( $avif1 ) < filesize( $jpg ), 'JPEG: alte AVIF-Kopie erneuert oder entfernt' );

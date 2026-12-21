@@ -19,7 +19,8 @@
 		probing: false,
 		probeStep: '',
 		progress: '',
-		drafts: {}, // check id → { value, items: { id: { value, checked } }, expanded }
+		drafts: {},
+		choices: {}, // unsaved radio choices per check // check id → { value, items: { id: { value, checked } }, expanded }
 		stamp: false,
 		error: '',
 		psiError: '',
@@ -257,7 +258,7 @@
 				<button class="plk-btn is-quiet" data-action="view" data-view="einstellungen">Einstellungen</button>
 			</div>
 			${ ui.busy === 'all' ? `<p class="plk-progress-text" role="status">${ esc( ui.progress ) }</p>` : '' }
-			${ safe.length && ! ui.busy ? `<p class="plk-hint">„Sicher“ heißt: Diese Änderungen passen für fast jede Website und lassen sich im Protokoll rückgängig machen. Punkte, die du dir vorher ansehen solltest, sind nicht dabei.</p>` : '' }
+			${ safe.length && ! ui.busy ? `<p class="plk-hint">„Sicher“ heißt: Diese Änderungen passen für fast jede Website und lassen sich im Protokoll rückgängig machen. Punkte, die du dir vorher ansehen solltest, sind nicht dabei. ${ safe.some( ( c ) => c.id === 'speed_webp' ) ? 'Die Auflösung deiner Bilder bleibt gleich: Plakette legt nur zusätzlich komprimierte WebP-/AVIF-Kopien an.' : 'Deine Bilder werden dabei nicht verkleinert.' }</p>` : '' }
 			${ ui.error ? `<p class="plk-error" role="alert">${ esc( ui.error ) }</p>` : '' }
 		</div></header>`;
 	}
@@ -480,7 +481,7 @@
 			if ( c.status === 'pass' && c.letter ) {
 				html += '';
 			}
-			return html + '</div>';
+			return html + '</div>' + choiceForm( c );
 		}
 		html += `<p class="plk-does"><b>${ k === 'letter' ? 'So geht es:' : 'Was der Knopf ändert:' }</b> ${ esc( c.fix_does ) }</p>`;
 		if ( k !== 'letter' ) {
@@ -490,7 +491,7 @@
 					? '<p class="plk-risk is-review">Schau dir deine Website danach kurz an. Gefällt dir etwas nicht, machst du es im Protokoll mit einem Klick rückgängig.</p>'
 					: '<p class="plk-risk">Lässt sich im Protokoll jederzeit rückgängig machen.</p>';
 		}
-		html += '</div>';
+		html += '</div>' + choiceForm( c );
 
 		const disabled = ui.busy ? 'disabled' : '';
 		if ( k === 'letter' ) {
@@ -513,6 +514,48 @@
 			return html + `<div class="plk-form plk-fields">${ ( c.form.intro ? `<p class="plk-help">${ esc( c.form.intro ) }</p>` : '' ) + ( c.form.fields || [] ).map( ( f ) => fieldHtml( scope, f, vals[ f.key ] ) ).join( '' ) }<button class="plk-btn is-primary" data-action="fix" data-id="${ esc( c.id ) }" ${ disabled }>${ esc( c.fix_label ) }</button></div>`;
 		}
 		return html + `<div class="plk-form"><button class="plk-btn is-primary" data-action="fix" data-id="${ esc( c.id ) }" ${ disabled }>${ esc( c.fix_label ) }</button></div>`;
+	}
+
+	/** A setting with recommendations inside a check (c.choice, e.g. the image resolution): radio cards + save button. */
+	function choiceForm( c ) {
+		const ch = c.choice;
+		if ( ! ch ) {
+			return '';
+		}
+		const now = c.id in ui.choices ? ui.choices[ c.id ] : ch.value;
+		const base = `plk-choice-${ c.id }`;
+		const cards = ch.options.map( ( o ) => `<label class="plk-choice-card" for="${ base }-${ esc( o.value ) }">
+				<input type="radio" id="${ base }-${ esc( o.value ) }" name="${ base }" value="${ esc( o.value ) }" data-choice="${ esc( c.id ) }" ${ o.value === now ? 'checked' : '' }>
+				<span><b>${ esc( o.label ) }</b>${ o.value === ch.value ? ' <span class="plk-choice-now">eingestellt</span>' : '' }<span class="plk-choice-who">${ esc( o.who ) }</span><span class="plk-choice-text">${ esc( o.text ) }</span></span>
+			</label>` ).join( '' );
+		return `<fieldset class="plk-choice"><legend>${ esc( ch.title ) }</legend>
+			<p class="plk-help">${ esc( ch.intro ) }</p>
+			<div class="plk-choice-cards">${ cards }</div>
+			<p class="plk-help">${ esc( ch.help ) }</p>
+			<button class="plk-btn" data-action="save-choice" data-id="${ esc( c.id ) }" ${ ui.busy || now === ch.value ? 'disabled' : '' }>Grenze speichern</button>
+		</fieldset>`;
+	}
+
+	async function saveChoice( id ) {
+		const c = byId( id );
+		const value = ui.choices[ id ];
+		if ( ! c || ! c.choice || value === undefined ) {
+			return;
+		}
+		ui.busy = 'settings';
+		render();
+		try {
+			const res = await api( '/settings', 'POST', { section: c.choice.section, values: { [ c.choice.key ]: value } } );
+			setState( res );
+			delete ui.choices[ id ];
+			delete ui.drafts[ id ]; // the list of images may be another one now
+			delete ui.forms[ 'set:' + c.choice.section ];
+			toast( ( res.message || 'Gespeichert.' ) + ' Es wurde kein Bild verändert.' + alsoText( res.also ) );
+		} catch ( e ) {
+			toast( e.message, null, true );
+		}
+		ui.busy = null;
+		render();
 	}
 
 	function itemsForm( c, disabled ) {
@@ -1408,6 +1451,8 @@
 			ignoreItem( id, t.dataset.item, t.dataset.label || '', a === 'ignore' );
 		} else if ( a === 'save-settings' ) {
 			saveSettings( id );
+		} else if ( a === 'save-choice' ) {
+			saveChoice( id );
 		} else if ( a === 'update-check' ) {
 			updateCheck();
 		} else if ( a === 'settings-toggle' ) {
@@ -1513,6 +1558,13 @@
 		const t = e.target;
 		if ( t.dataset.field ) {
 			onField( t );
+		} else if ( t.dataset.choice ) {
+			const c = byId( t.dataset.choice );
+			ui.choices[ c.id ] = t.value;
+			const btn = app.querySelector( `[data-action="save-choice"][data-id="${ CSS.escape( c.id ) }"]` );
+			if ( btn ) {
+				btn.disabled = t.value === c.choice.value || !! ui.busy;
+			}
 		} else if ( t.dataset.deco ) {
 			const d = draft( byId( t.dataset.check ) );
 			d.items[ t.dataset.deco ] = d.items[ t.dataset.deco ] || { value: '', checked: true };
