@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.8.3] - 2026-12-21
+
+### Geändert
+- **Große Bilder: Full HD ist jetzt der Maßstab** (Prüfpunkt „Bilder sind nicht unnötig groß“). „Verkleinern“ macht Bilder
+  nicht mehr kleiner als 1920 px an der langen Seite (bisher notfalls 1280 px). So bleiben sie auch im Vollbild auf einem
+  Full-HD-Monitor scharf.
+- Bilder bis 1920 px (bisher 1600 px), die als WebP/AVIF mit höchstens 500 KB ankommen, sind kein Mangel. Das gilt jetzt
+  auch, wenn das hochgeladene Bild selbst schon WebP ist.
+
+### Behoben
+- Bleibt ein JPEG nach dem Verkleinern über 350 KB und liefert niemand eine WebP-Kopie aus, ersetzt Plakette es im selben
+  Schritt durch WebP. Bisher war dafür ein zweiter Klick nötig.
+
 ## [1.8.2] - 2026-12-21
 
 ### Behoben

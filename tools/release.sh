@@ -17,7 +17,7 @@ grep -n "Version:\|PLAKETTE_VERSION'" $F | head -2
 tools/lint.sh
 tools/build.sh
 git add -A
-git commit -qm "Version $V" || true
+git commit -qm "Version $V" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" || true
 git tag -a "v$V" -m "Plakette $V"
 echo "Tag v$V gesetzt."
 if [ "${2:-}" = "--push" ]; then

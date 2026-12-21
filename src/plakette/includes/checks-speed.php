@@ -204,7 +204,7 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 	public $problem   = 'Sehr große Bilddateien';
 	public $explain   = 'Fotos direkt von Kamera oder Handy sind oft mehrere Megabyte groß und viel breiter als jeder Bildschirm. Das ist meist der größte einzelne Grund für langsame Seiten. Plakette zählt nur Bilder, die auf deiner Website wirklich verwendet werden – was nur in der Mediathek liegt, lädt kein Besucher.';
 	public $fix_label = 'Ausgewählte Bilder verkleinern';
-	public $fix_does  = 'Verkleinert die Bilder auf höchstens 2048 Pixel Breite und speichert sie platzsparend (Qualität 82 %). Ist ein Bild danach noch sehr groß, verkleinert Plakette es in Stufen weiter – nie unter 1280 Pixel an der langen Seite. Der Unterschied ist mit bloßem Auge kaum zu sehen. WebP-/AVIF-Kopien, die ein Optimierungs-Plugin (z. B. CompressX) aus dem alten Bild gemacht hat, erneuert Plakette gleich mit – sonst bekämen Besucher weiter die alte, große Kopie. Wird ein Bild in seinem Format nicht kleiner (typisch: Fotos als PNG mit transparenten Stellen), ersetzt Plakette es durch eine WebP-Fassung und trägt die neue Adresse überall ein, wo das Bild verwendet wird – auch in Page-Builder-Daten. Die alten Dateien bleiben liegen; alles lässt sich im Protokoll rückgängig machen.';
+	public $fix_does  = 'Verkleinert die Bilder auf höchstens 2048 Pixel Breite und speichert sie platzsparend (Qualität 82 %). Ist ein Bild danach noch sehr groß, verkleinert Plakette es in Stufen weiter – nie unter 1920 Pixel an der langen Seite, damit es auch im Vollbild auf einem Full-HD-Monitor scharf ist. Der Unterschied ist mit bloßem Auge kaum zu sehen. WebP-/AVIF-Kopien, die ein Optimierungs-Plugin (z. B. CompressX) aus dem alten Bild gemacht hat, erneuert Plakette gleich mit – sonst bekämen Besucher weiter die alte, große Kopie. Wird ein Bild in seinem Format nicht kleiner (typisch: Fotos als PNG mit transparenten Stellen), ersetzt Plakette es durch eine WebP-Fassung und trägt die neue Adresse überall ein, wo das Bild verwendet wird – auch in Page-Builder-Daten. Die alten Dateien bleiben liegen; alles lässt sich im Protokoll rückgängig machen.';
 	public $kind      = 'items';
 	public $batch     = 2;
 	public $risk      = 'review';
@@ -212,8 +212,11 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 	const MAX_BYTES = 350000;
 	const MAX_SIDE  = 2048;
 
-	/** The fix never makes the long side of a photo smaller than this (phones need about 1070 px). */
-	const MIN_SIDE  = 1280;
+	/**
+	 * The fix never makes the long side of a photo smaller than this: sharp at full width on a Full HD screen.
+	 * Up to this size only the bytes count, not the pixels (see screen_sized()).
+	 */
+	const MIN_SIDE  = 1920;
 
 	/** Delivered images heavier than this (at the candidate a browser picks) are flagged. */
 	const MAX_DELIVERED = 250000;
@@ -337,12 +340,12 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			if ( isset( $delivered[ $id ] ) && ! self::gets_original( $heavy, $id, $file ) ) {
 				continue;
 			}
-			// Already as small as it sensibly gets: visitors receive the WebP/AVIF copy, the picture is about screen
-			// size (the fix would not go below MIN_SIDE anyway) and only a little above the limit. Smaller only with
+			// Already as small as it sensibly gets: visitors receive the WebP/AVIF copy, the picture has at most
+			// Full HD size (the fix would not go below MIN_SIDE anyway) and only a little above the limit. Smaller only with
 			// visible loss – no defect (paradise-hair.de: 1280 × 1280 photo, WebP 304 KB, re-encoded at 80 % still 295 KB).
-			if ( isset( $delivered[ $id ] ) && self::screen_sized( $file, $w, $h, $delivered[ $id ] ) ) {
+			if ( self::screen_sized( $file, $w, $h, $delivered[ $id ] ?? 0 ) ) {
 				++$fine;
-				$fine_list[] = sprintf( '%s (%s)', wp_basename( $file ), self::size( $delivered[ $id ] ) );
+				$fine_list[] = sprintf( '%s (%s)', wp_basename( $file ), self::size( $delivered[ $id ] ?? $bytes ) );
 				continue;
 			}
 			$worst   = max( $worst, isset( $delivered[ $id ] ) ? $delivered[ $id ] : PHP_INT_MAX );
@@ -385,7 +388,7 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			++$info;
 			$notes[] = sprintf(
 				/* translators: 1: number, 2: list of files with sizes */
-				_n( '%1$d Bild kommt etwas über 250 KB an, ist aber schon in Bildschirmgröße und im WebP-/AVIF-Format: %2$s. Kleiner geht es nur mit sichtbarem Qualitätsverlust – kein Mangel.', '%1$d Bilder kommen etwas über 250 KB an, sind aber schon in Bildschirmgröße und im WebP-/AVIF-Format: %2$s. Kleiner geht es nur mit sichtbarem Qualitätsverlust – kein Mangel.', $fine, 'plakette' ),
+				_n( '%1$d Bild kommt etwas über 250 KB an, ist aber höchstens 1920 px groß und schon im WebP-/AVIF-Format: %2$s. Kleiner geht es nur mit sichtbarem Qualitätsverlust – kein Mangel.', '%1$d Bilder kommen etwas über 250 KB an, sind aber höchstens 1920 px groß und schon im WebP-/AVIF-Format: %2$s. Kleiner geht es nur mit sichtbarem Qualitätsverlust – kein Mangel.', $fine, 'plakette' ),
 				$fine,
 				implode( ', ', array_slice( $fine_list, 0, 5 ) ) . ( count( $fine_list ) > 5 ? ' …' : '' )
 			);
@@ -430,21 +433,47 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 	}
 
 	/**
-	 * Is a delivered library image as small as it sensibly gets? Visitors get its WebP/AVIF copy, its long side is at
-	 * most 1.25 × MIN_SIDE (shrinking would gain little and never goes below MIN_SIDE) and it arrives with at most
-	 * twice the limit.
+	 * Is a library image as small as it sensibly gets? Long side at most MIN_SIDE (the fix never goes below), visitors
+	 * get WebP/AVIF – a copy, or the file itself is one – and at most twice the limit.
+	 *
+	 * @param int $delivered Measured bytes, 0 = not measured (then only a WebP file without a heavier copy counts).
 	 */
 	private static function screen_sized( $file, $w, $h, $delivered ) {
-		if ( $delivered > 2 * self::MAX_DELIVERED || max( $w, $h ) > self::MIN_SIDE * 1.25 || max( $w, $h ) <= 0 ) {
+		if ( max( $w, $h ) > self::MIN_SIDE || max( $w, $h ) <= 0 ) {
+			return false;
+		}
+		$bytes = (int) filesize( $file );
+		$max   = 2 * self::MAX_DELIVERED;
+		if ( preg_match( '/\.(webp|avif)$/i', $file ) && $bytes <= $max && $delivered <= $bytes * 1.03 && Plakette_Image_Delivery::modern_copy_bytes( $file ) <= $bytes ) {
+			return true;
+		}
+		if ( ! $delivered || $delivered > $max ) {
 			return false;
 		}
 		foreach ( Plakette_Image_Delivery::modern_copies( $file ) as $copy => $cb ) {
-			if ( abs( $delivered - $cb ) <= $cb * 0.03 && $cb < filesize( $file ) && filemtime( $copy ) >= filemtime( $file ) ) {
+			if ( abs( $delivered - $cb ) <= $cb * 0.03 && $cb < $bytes && filemtime( $copy ) >= filemtime( $file ) ) {
 				return true;
 			}
 		}
 		return false;
 	}
+
+	/** Do visitors get a WebP/AVIF version of this library file (from Plakette, another optimiser or the server)? */
+	private static function served_modern( $id, $file ) {
+		if ( preg_match( '/\.(webp|avif)$/i', $file ) || Plakette_Image_Delivery::active_optimizers() ) {
+			return true;
+		}
+		$url = (string) wp_get_attachment_url( $id );
+		if ( Plakette_Modern_Images::active() && ! Plakette_Image_Delivery::foreign() ) {
+			foreach ( array( 'avif', 'webp' ) as $format ) {
+				if ( Plakette_Modern_Images::fresh( $file, $file . '.' . $format ) ) {
+					return true;
+				}
+			}
+		}
+		return in_array( Plakette_Image_Delivery::probe( $url )['format'], array( 'avif', 'webp' ), true );
+	}
+
 
 	/**
 	 * Viewports whose pick can be trusted. With sizes="auto" (lazy images) the browser uses the width the image really
@@ -620,6 +649,17 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			if ( is_array( $res ) ) {
 				$saved += $res[0];
 				++$done;
+				// Full HD and still heavy as JPEG, and nobody serves a WebP copy: switch to WebP right away – otherwise
+				// the finding would stay open until a second click.
+				clearstatcache( true, $file );
+				if ( filesize( $file ) > self::MAX_BYTES && ! self::served_modern( $id, $file ) ) {
+					$alt = Plakette_Image_Replace::to_webp( $id, self::MAX_SIDE, $undo );
+					if ( is_array( $alt ) ) {
+						$saved  += $alt[0] - $alt[1];
+						$places += $alt[2];
+						++$webp;
+					}
+				}
 				continue;
 			}
 			if ( $fresh[0] ) {
@@ -669,8 +709,7 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 
 	/**
 	 * Smaller file in the same format (resize + quality 82), original backed up. At most MAX_SIDE px; when the file is
-	 * still heavier than MAX_BYTES, JPEG/WebP go down in steps (1920, 1600, 1280 px – never below MIN_SIDE, a phone
-	 * screen needs about 1070 px). Generated sizes that are now bigger than the file leave the srcset (their files
+	 * still heavier than MAX_BYTES, JPEG/WebP go down to MIN_SIDE (Full HD), never below. Generated sizes that are now bigger than the file leave the srcset (their files
 	 * stay for pages that link them directly).
 	 *
 	 * @return array|string [ saved bytes ] or the reason why not
@@ -686,7 +725,7 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		$long    = max( $size['width'], $size['height'] );
 		$targets = array( min( $long, self::MAX_SIDE ) );
 		// PNG: no steps – a PNG photo becomes WebP instead (to_webp), which saves far more than fewer pixels.
-		foreach ( 'image/png' === get_post_mime_type( $id ) ? array() : array( 1920, 1600, self::MIN_SIDE ) as $step ) {
+		foreach ( 'image/png' === get_post_mime_type( $id ) ? array() : array( self::MIN_SIDE ) as $step ) {
 			if ( $step < end( $targets ) ) {
 				$targets[] = $step;
 			}

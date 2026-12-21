@@ -2,7 +2,7 @@
 /**
  * Test: big images with stale WebP/AVIF copies of an optimiser (CompressX layout) – the case of artundweise.space:
  *  - a copy that is bigger/older than the file is reported as delivered (not "liegt daneben, wird nicht ausgeliefert"),
- *  - the fix shrinks the file in steps (never below 1280 px), drops bigger sizes from the srcset and renews the copies,
+ *  - the fix shrinks the file in steps (never below 1920 px), drops bigger sizes from the srcset and renews the copies,
  *  - a file that cannot be shrunk any more still gets its stale copies renewed (no endless finding),
  *  - an image that is only used on a draft page is not counted,
  *  - undo restores file, metadata and the old copies byte for byte.
@@ -54,12 +54,12 @@ $items  = function () use ( $check ) {
 
 // 1. A heavy JPEG photo 1500×2000, used on a published page; CompressX made a big AVIF + WebP of it long ago.
 $jpg = $up['path'] . '/plk-copies-' . $tag . '.jpg';
-imagejpeg( $noisy( 1500, 2000, 3 ), $jpg, 95 );
+imagejpeg( $noisy( 1800, 2400, 3, 10 ), $jpg, 95 );
 $id1   = $attach( $jpg, 'image/jpeg' );
 $avif1 = $mirror( $jpg ) . '.avif';
 $webp1 = $mirror( $jpg ) . '.webp';
 wp_mkdir_p( dirname( $avif1 ) );
-file_put_contents( $avif1, str_repeat( 'A', filesize( $jpg ) + 50000 ) );
+file_put_contents( $avif1, str_repeat( "A", (int) ( filesize( $jpg ) * 1.3 ) ) );
 file_put_contents( $webp1, str_repeat( 'W', 200000 ) );
 touch( $avif1, time() - 86400 * 200 );
 touch( $webp1, time() - 86400 * 200 );
@@ -131,7 +131,7 @@ $ok( is_string( $msg ), 'Fix ohne Fehler' );
 clearstatcache();
 $m1 = wp_get_attachment_metadata( $id1 );
 $ok( filesize( $jpg ) <= Plakette_Check_Large_Images::MAX_BYTES || max( $m1['width'], $m1['height'] ) === Plakette_Check_Large_Images::MIN_SIDE, 'JPEG verkleinert (' . $m1['width'] . '×' . $m1['height'] . ', ' . size_format( filesize( $jpg ) ) . ')' );
-$ok( max( $m1['width'], $m1['height'] ) >= Plakette_Check_Large_Images::MIN_SIDE, 'nie unter 1280 px' );
+$ok( max( $m1['width'], $m1['height'] ) >= Plakette_Check_Large_Images::MIN_SIDE, 'nie unter 1920 px' );
 $bigger = array_filter( (array) $m1['sizes'], fn( $s ) => $s['width'] > $m1['width'] || $s['height'] > $m1['height'] );
 $ok( ! $bigger, 'keine Bildgröße größer als das Original mehr im srcset' );
 $ok( ! is_file( $avif1 ) || filesize( $avif1 ) < filesize( $jpg ), 'JPEG: alte AVIF-Kopie erneuert oder entfernt' );
