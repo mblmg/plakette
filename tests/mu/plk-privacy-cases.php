@@ -2,6 +2,8 @@
 /**
  * Test fixture (mu-plugin): switchable privacy scenarios for tests/consent-probe.mjs.
  *   /?plk_case=pixel&on=1|0   Meta pixel in wp_head (an owner who keeps a marketing pixel)
+ *   /?plk_case=hints&on=1|0   only resource hints to Google (Site Kit prints  dns-prefetch //www.googletagmanager.com
+ *                             even when no Google script is on the page – paradise-hair.de) plus an orphaned preconnect
  *   /?plk_login=1             logs in user 1 (the security fixes rename "admin" and limit logins – the judge needs a session)
  * Only answers requests from the local machine.
  */
@@ -35,4 +37,20 @@ add_action(
 		echo "<script>\n!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');\nfbq('init', '1234567890');\nfbq('track', 'PageView');\n</script>\n";
 	},
 	6
+);
+add_filter(
+	'wp_resource_hints',
+	function ( $urls, $type ) {
+		if ( get_option( 'plk_case_hints' ) ) {
+			if ( 'dns-prefetch' === $type ) {
+				$urls[] = '//www.googletagmanager.com';
+			}
+			if ( 'preconnect' === $type ) {
+				$urls[] = 'https://www.google-analytics.com';
+			}
+		}
+		return $urls;
+	},
+	10,
+	2
 );

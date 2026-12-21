@@ -182,7 +182,9 @@ async function judge() {
 	const out = path.join( ROOT, 'tests/out/consent-judge' );
 	fs.mkdirSync( out, { recursive: true } );
 	fs.writeFileSync( path.join( out, 'bp.json' ), JSON.stringify( { steps: [ { step: 'activatePlugin', pluginPath: 'plakette/plakette.php' } ] } ) );
-	const server = spawn( 'npx', [ '-y', '@wp-playground/cli@latest', 'server', `--port=${ port }`, `--php=${ php }`, '--workers=2', '--login',
+	// No --login: newer Playground CLIs log in every first visitor (302 + cookie) – the probe must be an anonymous first
+	// visit. The admin session comes from tests/mu/plk-privacy-cases.php (?plk_login=1).
+	const server = spawn( 'npx', [ '-y', '@wp-playground/cli@latest', 'server', `--port=${ port }`, `--php=${ php }`, '--workers=2',
 		`--mount=${ ROOT }/src/plakette:/wordpress/wp-content/plugins/plakette`,
 		`--mount=${ ROOT }/tests/mu:/wordpress/wp-content/mu-plugins`,
 		`--mount=${ ROOT }/tests:/wordpress/plk-tests`,
@@ -296,6 +298,16 @@ async function judge() {
 	a = await audit( base );
 	p = await probe( base, pages, { browser: b } );
 	record( '6-banner-aus', a, p, 'Kein Banner nötig', verdict( a ) === 'not-needed' && ! p.firstVisitNeedsConsent && ! p.bannerShownOn.length, { applied: off } );
+
+	// 6b. Only resource hints to Google (Site Kit without a Google script, paradise-hair.de): no service loads –
+	// a dns-prefetch is no contact, the orphaned preconnect is removed from the delivered page.
+	await http( base + '/?plk_case=hints&on=1' );
+	a = await audit( base );
+	p = await probe( base, pages, { browser: b } );
+	const homeHtml = await http( base + '/' );
+	const preconnect = /<link[^>]*preconnect[^>]*google-analytics/i.test( homeHtml );
+	record( '6b-nur-dns-prefetch', a, p, 'Kein Banner nötig, verwaister preconnect entfernt', verdict( a ) === 'not-needed' && ! p.firstVisitNeedsConsent && ! preconnect, { preconnect, dnsPrefetch: /dns-prefetch[^>]*googletagmanager/i.test( homeHtml ) } );
+	await http( base + '/?plk_case=hints&on=0' );
 
 	// Statistics: count some page views like real visitors would, then screenshot the panel.
 	if ( process.argv.includes( '--ui' ) ) {

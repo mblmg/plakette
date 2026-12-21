@@ -308,6 +308,9 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		$unused_bytes = 0;
 		$ignored = $this->ignored();
 		$skipped = 0;
+		$fine      = 0;
+		$fine_list = array();
+		$worst     = 0;
 		foreach ( $big as $id => $info ) {
 			list( $file, $bytes, $w, $h ) = $info;
 			if ( isset( $ignored[ 'att:' . $id ] ) ) {
@@ -334,6 +337,15 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			if ( isset( $delivered[ $id ] ) && ! self::gets_original( $heavy, $id, $file ) ) {
 				continue;
 			}
+			// Already as small as it sensibly gets: visitors receive the WebP/AVIF copy, the picture is about screen
+			// size (the fix would not go below MIN_SIDE anyway) and only a little above the limit. Smaller only with
+			// visible loss – no defect (paradise-hair.de: 1280 × 1280 photo, WebP 304 KB, re-encoded at 80 % still 295 KB).
+			if ( isset( $delivered[ $id ] ) && self::screen_sized( $file, $w, $h, $delivered[ $id ] ) ) {
+				++$fine;
+				$fine_list[] = sprintf( '%s (%s)', wp_basename( $file ), self::size( $delivered[ $id ] ) );
+				continue;
+			}
+			$worst   = max( $worst, isset( $delivered[ $id ] ) ? $delivered[ $id ] : PHP_INT_MAX );
 			$total  += $bytes;
 			$sub     = isset( $delivered[ $id ] )
 				? sprintf( __( '%1$s, %2$d × %3$d px – Besucher laden %4$s', 'plakette' ), self::size( $bytes ), $w, $h, self::size( $delivered[ $id ] ) )
@@ -369,6 +381,15 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		if ( $covered ) {
 			++$info;
 		}
+		if ( $fine ) {
+			++$info;
+			$notes[] = sprintf(
+				/* translators: 1: number, 2: list of files with sizes */
+				_n( '%1$d Bild kommt etwas über 250 KB an, ist aber schon in Bildschirmgröße und im WebP-/AVIF-Format: %2$s. Kleiner geht es nur mit sichtbarem Qualitätsverlust – kein Mangel.', '%1$d Bilder kommen etwas über 250 KB an, sind aber schon in Bildschirmgröße und im WebP-/AVIF-Format: %2$s. Kleiner geht es nur mit sichtbarem Qualitätsverlust – kein Mangel.', $fine, 'plakette' ),
+				$fine,
+				implode( ', ', array_slice( $fine_list, 0, 5 ) ) . ( count( $fine_list ) > 5 ? ' …' : '' )
+			);
+		}
 		if ( $unused ) {
 			++$info;
 			$notes[] = sprintf(
@@ -397,7 +418,32 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		if ( ! wp_image_editor_supports( array( 'mime_type' => 'image/jpeg' ) ) ) {
 			return $this->fail( __( 'Große Bilder gefunden.', 'plakette' ), array( 'items' => $items, 'notes' => $notes, 'kind' => 'letter', 'letter' => $this->letter( __( 'Bitte aktivieren Sie die PHP-Erweiterung GD oder Imagick, damit WordPress Bilder bearbeiten kann.', 'plakette' ) ) ) + $extra );
 		}
-		return $this->fail( sprintf( _n( '%1$d Bild, das auf deiner Website verwendet wird, ist %2$s groß.', '%1$d Bilder, die auf deiner Website verwendet werden, sind zusammen %2$s groß.', count( $items ), 'plakette' ), count( $items ), self::size( $total ) ), array( 'items' => $items, 'notes' => $notes ) + $extra );
+		$detail = sprintf( _n( '%1$d Bild, das auf deiner Website verwendet wird, ist %2$s groß.', '%1$d Bilder, die auf deiner Website verwendet werden, sind zusammen %2$s groß.', count( $items ), 'plakette' ), count( $items ), self::size( $total ) );
+		// Measured, and nothing arrives heavier than twice the limit: worth doing, but no serious defect.
+		if ( $worst <= 2 * self::MAX_DELIVERED ) {
+			return $this->warn(
+				$detail . ' ' . __( 'Besucher laden davon höchstens 500 KB je Bild – das bremst etwas, ist aber kein erheblicher Mangel.', 'plakette' ),
+				array( 'items' => $items, 'notes' => $notes, 'problem' => __( 'Einige Bilder sind etwas zu schwer', 'plakette' ) ) + $extra
+			);
+		}
+		return $this->fail( $detail, array( 'items' => $items, 'notes' => $notes ) + $extra );
+	}
+
+	/**
+	 * Is a delivered library image as small as it sensibly gets? Visitors get its WebP/AVIF copy, its long side is at
+	 * most 1.25 × MIN_SIDE (shrinking would gain little and never goes below MIN_SIDE) and it arrives with at most
+	 * twice the limit.
+	 */
+	private static function screen_sized( $file, $w, $h, $delivered ) {
+		if ( $delivered > 2 * self::MAX_DELIVERED || max( $w, $h ) > self::MIN_SIDE * 1.25 || max( $w, $h ) <= 0 ) {
+			return false;
+		}
+		foreach ( Plakette_Image_Delivery::modern_copies( $file ) as $copy => $cb ) {
+			if ( abs( $delivered - $cb ) <= $cb * 0.03 && $cb < filesize( $file ) && filemtime( $copy ) >= filemtime( $file ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

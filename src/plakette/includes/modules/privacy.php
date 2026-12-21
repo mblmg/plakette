@@ -489,6 +489,7 @@ class Plakette_Remove_Services {
 			$html
 		);
 		$html = is_string( $out ) ? $out : $html;
+		$html = Plakette_Services::strip_orphan_hints( $html );
 		$out  = preg_replace( '#<noscript>\s*</noscript>#i', '', $html );
 		return is_string( $out ) ? $out : $html;
 	}

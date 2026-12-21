@@ -76,6 +76,10 @@ die alte Kopie. `shrink()` geht bei JPEG/WebP über 350 KB in Stufen bis `MIN_SI
 Bildgrößen aus dem srcset. Gemessene Auslieferungen (Transient je URL) gelten nur, solange die Datei nicht neuer ist;
 `Plakette_Image_Delivery::forget()` löscht sie nach einem Fix. Bilder, die nur in Entwürfen/privaten Seiten stehen, gelten als
 unbenutzt. Test: `wp eval-file tests/image-copies.php`.
+Kein Mangel ist ein Bild, dessen WebP-/AVIF-Kopie Besucher bekommen, wenn es schon Bildschirmgröße hat (lange Seite ≤ 1,25 ×
+`MIN_SIDE`) und mit höchstens 500 KB ankommt (`screen_sized()` – kleiner nur mit sichtbarem Verlust, der Fix könnte nichts tun).
+Kommt kein beanstandetes Bild schwerer als 500 KB an, ist `speed_images` ein Hinweis (`warn`), kein erheblicher Mangel.
+Test: `wp eval-file tests/image-screen.php`.
 
 ## CDN-Dateien
 `Plakette_Performance::fetch_asset()` lädt bei CSS die Dateien hinter `url()` mit (gleiches CDN oder relativ; Schriften und Bilder,
@@ -187,6 +191,11 @@ fehlen“) prüft, dass es sie gibt und dass sie wirken – der Test muss „kei
   security_backups als erfüllt. Sonst kann der Nutzer „Server sichert – als erfüllt markieren“ (Option `plakette_backups_confirmed`, rückgängig im Protokoll).
 
 - Datenschutz-Messung im Browser (admin.js › privacyProbe) → REST `/privacy-probe` → Option `plakette_privacy_probe`; Wissensbasis Cookies/Speicher: `Plakette_Services::storage_kb()`, Plugins je Dienst: `::plugins()`. Externer Prüfer: `node tests/consent-probe.mjs judge [--php 8.4] [--ui]`.
+- Ressourcen-Hinweise: `<link rel="dns-prefetch">` gilt in `Plakette_Services::detect()` nicht als Kontakt (fragt nur den
+  DNS-Server des Besuchers – Site Kit setzt ihn für googletagmanager.com auch ohne Google-Skript). `preconnect` öffnet eine echte
+  Verbindung und zählt. `Plakette_Services::strip_orphan_hints()` entfernt in den Modulen `consent` und `remove_services`
+  dns-prefetch/preconnect zu Einwilligungs-Diensten, die auf der Seite nichts mehr lädt.
+- Nach einem Fix meldet die Oberfläche sofort, ob der Prüfpunkt erledigt ist oder was die neue Prüfung noch findet (`stillOpen()`).
 - Cookie-Banner erscheint nur auf Seiten, die etwas zurückhalten; sonst liegt er als `<template>` bereit (Link „Cookie-Einstellungen“ lädt ihn nach).
 - Cookie-Einstellungen wieder öffnen: `[plakette_cookie_settings]`, `a[href="#plakette-consent"]` oder `[data-plakette-consent-open]`.
 - Rechtliche Seiten: `Plakette_Legal::imprint_page()`, `privacy_page()`, `legal_pages()`; Option `plakette_imprint_page`.

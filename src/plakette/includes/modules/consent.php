@@ -273,6 +273,7 @@ class Plakette_Consent {
 	public static function transform( $html ) {
 		$found = array();
 		$html  = self::block_scripts( $html, $found );
+		$html  = Plakette_Services::strip_orphan_hints( $html );
 		if ( preg_match_all( '#<script\b[^>]*data-plakette-consent=[^>]*>#i', $html, $m ) ) {
 			foreach ( $m[0] as $tag ) {
 				$id = Plakette_Html::attr( $tag, 'data-plakette-service' );

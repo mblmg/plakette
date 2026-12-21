@@ -414,6 +414,10 @@ class Plakette_Services {
 		// Resources: <script src>, <link href>, <iframe src/data-src>, <img src>.
 		if ( preg_match_all( '#<(script|link|iframe|img|embed|object|source)\b[^>]*>#i', $html, $tags ) ) {
 			foreach ( $tags[0] as $tag ) {
+				// A DNS prefetch only asks the visitor's own DNS resolver – no request reaches the service.
+				if ( self::is_hint( $tag, array( 'dns-prefetch' ) ) ) {
+					continue;
+				}
 				$blocked = self::is_held_back( $tag );
 				foreach ( array( 'src', 'href', 'data-src', 'data-plakette-src' ) as $attr ) {
 					$url = Plakette_Html::attr( $tag, $attr );
@@ -445,6 +449,63 @@ class Plakette_Services {
 			}
 		}
 		return $found;
+	}
+
+	/** Is this a <link> resource hint (dns-prefetch, preconnect …)? */
+	public static function is_hint( $tag, array $rels = array( 'dns-prefetch', 'preconnect' ) ) {
+		if ( ! preg_match( '#^<link\b#i', $tag ) ) {
+			return false;
+		}
+		$rel = preg_split( '/\s+/', strtolower( trim( Plakette_Html::attr( $tag, 'rel' ) ) ) );
+		return (bool) array_intersect( $rel, $rels );
+	}
+
+	/**
+	 * Removes dns-prefetch/preconnect hints to servers of consent-requiring services that nothing on the page loads
+	 * any more (e.g. Site Kit's  <link rel="dns-prefetch" href="//www.googletagmanager.com">  after the Analytics
+	 * script was removed or is held back by the banner). A preconnect opens a real connection – with the visitor's
+	 * IP address – before any consent.
+	 */
+	public static function strip_orphan_hints( $html ) {
+		if ( ! preg_match_all( '#<link\b[^>]*>#i', $html, $m ) ) {
+			return $html;
+		}
+		$host = function ( $url ) {
+			$url = html_entity_decode( (string) $url, ENT_QUOTES, 'UTF-8' );
+			return preg_match( '#^(https?:)?//#i', $url ) ? strtolower( (string) wp_parse_url( ( 0 === strpos( $url, '//' ) ? 'https:' : '' ) . $url, PHP_URL_HOST ) ) : '';
+		};
+		$hints = array();
+		foreach ( $m[0] as $tag ) {
+			if ( ! self::is_hint( $tag ) ) {
+				continue;
+			}
+			$h  = $host( Plakette_Html::attr( $tag, 'href' ) );
+			$id = '' !== $h ? self::for_url( '//' . $h . '/' ) : '';
+			$s  = $id ? self::get( $id ) : null;
+			if ( $s && ! empty( $s['consent'] ) && 'necessary' !== $s['category'] ) {
+				$hints[ $tag ] = $h;
+			}
+		}
+		if ( ! $hints ) {
+			return $html;
+		}
+		// Everything that may still load something without consent: the page without these hints and without
+		// held-back scripts. Conservative – any other mention of the host keeps its hint.
+		$rest = str_replace( array_keys( $hints ), '', $html );
+		$rest = preg_replace_callback(
+			'#<script\b[^>]*>.*?</script>#is',
+			function ( $sm ) {
+				return preg_match( '#^<script\b[^>]*>#i', $sm[0], $open ) && self::is_held_back( $open[0] ) ? '' : $sm[0];
+			},
+			$rest
+		);
+		$rest = is_string( $rest ) ? $rest : $html;
+		foreach ( $hints as $tag => $h ) {
+			if ( false === stripos( $rest, $h ) ) {
+				$html = preg_replace( '#' . preg_quote( $tag, '#' ) . '[ \t]*\n?#', '', $html );
+			}
+		}
+		return $html;
 	}
 
 	/** Does a consent tool hold this tag back until the visitor agrees? (ours and common plugins) */

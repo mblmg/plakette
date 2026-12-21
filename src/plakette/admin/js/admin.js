@@ -889,7 +889,7 @@
 		try {
 			const res = await applyFix( c );
 			const after = byId( id );
-			toast( res.message + alsoText( res.also ), { run: res.run, check: id } );
+			toast( res.message + stillOpen( c, after ) + alsoText( res.also ), { run: res.run, check: id } );
 			if ( after && after.status === 'pass' ) {
 				ui.opened.delete( id );
 				ui.closed.delete( id );
@@ -899,6 +899,22 @@
 		}
 		ui.busy = null;
 		render();
+	}
+
+	/**
+	 * The fix ran, but the new check still finds something: say so right away (with the new finding), instead of
+	 * leaving people to wonder why the point is not ticked off.
+	 */
+	function stillOpen( before, after ) {
+		if ( ! after || ( after.status !== 'fail' && after.status !== 'warn' ) ) {
+			return after && after.status === 'pass' ? ' Prüfpunkt erledigt.' : '';
+		}
+		const same = before && before.status === after.status && before.detail === after.detail;
+		let text = after.detail || after.problem || '';
+		if ( text.length > 280 ) {
+			text = text.slice( 0, 277 ).replace( /\s+\S*$/, '' ) + ' … (Details beim Prüfpunkt)';
+		}
+		return ( same ? ' Die neue Prüfung findet aber noch dasselbe: ' : ' Noch nicht ganz erledigt – die neue Prüfung meldet: ' ) + text;
 	}
 
 	/** " Damit auch aktualisiert: …" – other checks the change settled or changed. */

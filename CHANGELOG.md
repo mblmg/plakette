@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.8.2] - 2026-12-21
+
+### Behoben
+- **Google Tag Manager wurde gemeldet, obwohl er gar nicht lädt** (Prüfpunkt „Kein Cookie-Banner nötig“, gefunden auf
+  paradise-hair.de). Site Kit by Google schreibt `<link rel="dns-prefetch" href="//www.googletagmanager.com">` in jede Seite,
+  auch wenn kein Google-Skript eingebunden ist. Plakette hielt das für „Google Tag Manager lädt ohne Einwilligung“. Der
+  eingeschaltete Cookie-Banner hatte dann nichts zurückzuhalten und erschien deshalb nicht, und der Prüfpunkt blieb offen.
+  Ein DNS-Prefetch fragt nur den DNS-Server des Besuchers und schickt nichts an Google. Er zählt jetzt nicht mehr.
+- Verwaiste `preconnect`-/`dns-prefetch`-Hinweise zu Diensten, die eine Einwilligung brauchen, entfernt Plakette jetzt aus den
+  Seiten, wenn dort nichts mehr von diesem Dienst lädt (beim Cookie-Banner und beim Entfernen von Diensten). Ein Preconnect
+  baut eine echte Verbindung auf und überträgt die IP-Adresse schon vor jeder Einwilligung.
+- **Bilder in Bildschirmgröße galten als erheblicher Mangel** (Prüfpunkt „Bilder sind nicht unnötig groß“). Ein Foto mit
+  1280 × 1280 px, das Besucher als WebP mit 304 KB bekommen, lässt sich nur mit sichtbarem Qualitätsverlust kleiner machen.
+  Der Knopf konnte daran nichts ändern, also blieb der Befund für immer stehen. Solche Bilder zählen jetzt nicht mehr als
+  Mangel: WebP/AVIF wird ausgeliefert, die lange Seite ist höchstens 1600 px und das Bild höchstens 500 KB groß. Beim
+  Prüfpunkt steht dazu ein Hinweis.
+- Kommt keins der beanstandeten Bilder mit mehr als 500 KB bei Besuchern an, ist der Prüfpunkt ein Hinweis und kein
+  erheblicher Mangel mehr.
+
+### Geändert
+- Nach „Beheben“ sagt Plakette sofort, ob der Prüfpunkt erledigt ist. Ist er es nicht, steht dabei, was die neue Prüfung
+  noch findet. Bisher blieb der Punkt einfach offen, ohne Erklärung.
+
 ## [1.8.1] - 2026-12-04
 
 ### Behoben
