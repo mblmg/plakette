@@ -161,13 +161,19 @@ class Plakette_Env {
 
 	public static function remove_wpconfig_define( $name ) {
 		$path = self::wpconfig_path();
-		if ( ! $path || ! wp_is_writable( $path ) ) {
+		$src = $path ? file_get_contents( $path ) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( false === $src ) {
+			return new WP_Error( 'plakette_wpconfig', __( 'Die Datei wp-config.php konnte nicht gelesen werden.', 'plakette' ) );
+		}
+		$new = preg_replace( "/^define\( '" . preg_quote( $name, '/' ) . "', true \); \/\/ Added by Plakette\R/m", '', (string) $src );
+		if ( $new === $src ) {
+			return true; // nothing (left) to remove.
+		}
+		if ( ! wp_is_writable( $path ) ) {
 			return new WP_Error( 'plakette_wpconfig', __( 'Die Datei wp-config.php ist nicht beschreibbar.', 'plakette' ) );
 		}
-		$src = file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-		$new = preg_replace( "/^define\( '" . preg_quote( $name, '/' ) . "', true \); \/\/ Added by Plakette\R/m", '', (string) $src );
-		if ( $new !== $src ) {
-			file_put_contents( $path, $new, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( false === file_put_contents( $path, $new, LOCK_EX ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
+			return new WP_Error( 'plakette_wpconfig', __( 'Die Datei wp-config.php konnte nicht geschrieben werden.', 'plakette' ) );
 		}
 		return true;
 	}

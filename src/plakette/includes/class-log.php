@@ -103,11 +103,12 @@ class Plakette_Log {
 					'check_id'  => $row['check_id'],
 					'labels'    => array(),
 					'created'   => $row['created'],
-					'undone'    => (bool) $row['undone'],
+					'undone'    => true,
 					'undoable'  => false,
 				);
 			}
 			array_unshift( $runs[ $key ]['labels'], $row['label'] );
+			$runs[ $key ]['undone'] = $runs[ $key ]['undone'] && $row['undone'];
 			$ops = json_decode( $row['undo_ops'], true );
 			if ( ! empty( $ops ) ) {
 				$runs[ $key ]['undoable'] = true;
@@ -130,7 +131,8 @@ class Plakette_Log {
 		$errors = array();
 		foreach ( $rows as $row ) {
 			$errors = array_merge( $errors, self::apply_ops( (array) json_decode( $row['undo_ops'], true ) ) );
-			$wpdb->update( $table, array( 'undone' => 1 ), array( 'id' => $row['id'] ) );
+			// Files that could not be put back stay open, so "Rückgängig" can be repeated – with these steps only.
+			$wpdb->update( $table, self::$retry ? array( 'undo_ops' => wp_json_encode( self::$retry ) ) : array( 'undone' => 1 ), array( 'id' => $row['id'] ) );
 		}
 		Plakette_Page_Cache::purge_all();
 		return $errors ? new WP_Error( 'plakette_partial', implode( ' ', $errors ) ) : true;
@@ -139,17 +141,44 @@ class Plakette_Log {
 	/** @var array Undo operations replayed in this request (Plakette_Auditor::touched() reads them after an undo). */
 	public static $applied = array();
 
+	/** @var array Operations of the last apply_ops() that failed on a file and can be repeated (original order). */
+	private static $retry = array();
+
 	/** Replays undo operations in reverse order. @return string[] error messages */
 	public static function apply_ops( array $ops ) {
-		$errors = array();
+		$errors      = array();
+		self::$retry = array();
 		foreach ( array_reverse( $ops ) as $op ) {
 			self::$applied[] = $op;
 			$result = self::apply_op( $op );
 			if ( is_wp_error( $result ) ) {
 				$errors[] = $result->get_error_message();
+				if ( in_array( $result->get_error_code(), array( 'plakette_file', 'plakette_wpconfig' ), true ) ) {
+					array_unshift( self::$retry, $op );
+				}
 			}
 		}
 		return $errors;
+	}
+
+	/** Deletes a file or folder and makes sure it is really gone (wp_delete_file() can be filtered or fail silently). */
+	public static function delete_path( $path ) {
+		for ( $i = 0; $i < 3; $i++ ) {
+			clearstatcache( true, $path );
+			if ( ! file_exists( $path ) ) {
+				return true;
+			}
+			if ( $i ) {
+				usleep( 100000 ); // another request may still hold the file.
+			}
+			if ( is_dir( $path ) ) {
+				self::rrmdir( $path );
+			} else {
+				wp_delete_file( $path );
+			}
+		}
+		clearstatcache( true, $path );
+		return ! file_exists( $path );
 	}
 
 	private static function apply_op( $op ) {
@@ -214,7 +243,7 @@ class Plakette_Log {
 			case 'file_restore':
 				if ( file_exists( $op[2] ) ) {
 					if ( ! @copy( $op[2], $op[1] ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
-						return new WP_Error( 'plakette_restore', sprintf( __( 'Datei konnte nicht wiederhergestellt werden: %s', 'plakette' ), basename( $op[1] ) ) );
+						return new WP_Error( 'plakette_file', sprintf( __( 'Datei konnte nicht wiederhergestellt werden: %s', 'plakette' ), basename( $op[1] ) ) );
 					}
 					wp_delete_file( $op[2] );
 				}
@@ -230,7 +259,7 @@ class Plakette_Log {
 					$out = str_replace( $pair[0], $pair[1], $out );
 				}
 				if ( false === file_put_contents( $op[1], $out, LOCK_EX ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
-					return new WP_Error( 'plakette_restore', sprintf( __( 'Datei konnte nicht wiederhergestellt werden: %s', 'plakette' ), basename( $op[1] ) ) );
+					return new WP_Error( 'plakette_file', sprintf( __( 'Datei konnte nicht wiederhergestellt werden: %s', 'plakette' ), basename( $op[1] ) ) );
 				}
 				if ( ! empty( $op[3] ) && file_exists( $op[3] ) ) {
 					wp_delete_file( $op[3] );
@@ -238,10 +267,9 @@ class Plakette_Log {
 				return true;
 
 			case 'file_delete':
-				if ( is_dir( $op[1] ) ) {
-					self::rrmdir( $op[1] );
-				} elseif ( file_exists( $op[1] ) ) {
-					wp_delete_file( $op[1] );
+				if ( ! self::delete_path( $op[1] ) ) {
+					/* translators: %s: path of a file or folder */
+					return new WP_Error( 'plakette_file', sprintf( __( '%s konnte nicht gelöscht werden. Klick noch einmal auf „Rückgängig“ oder lösche es per FTP.', 'plakette' ), str_replace( ABSPATH, '', $op[1] ) ) );
 				}
 				return true;
 

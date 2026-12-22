@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.1] - 2026-12-22
+
+### Behoben
+- **Rückgängig meldete Erfolg, obwohl eine Datei liegen geblieben war.** Ließ sich eine von Plakette angelegte Datei nicht löschen
+  (z. B. weil sie gerade gesperrt war), galt die Änderung trotzdem als zurückgenommen. Jetzt versucht Plakette es mehrmals, nennt
+  sonst die Datei und lässt „Rückgängig“ für den offenen Rest stehen. Dasselbe gilt für Einträge in der wp-config.php.
+
 ## [1.10.0] - 2026-12-22
 
 ### Neu

@@ -67,6 +67,11 @@ Items können `where` tragen (`[ label, url, edit ]` – Fundstellen, z. B. `Pla
 Seiten, das Urteil könnte zwischen Fix und Nachprüfung kippen. Nur bei weniger als 60 Wörtern zählt auch das HTML.
 Test: `wp eval-file tests/site-lang.php`.
 
+## Rückgängig bei gesperrten Dateien
+Scheitert ein Undo-Schritt an einer Datei (Fehlercode `plakette_file` / `plakette_wpconfig`), bleibt der Protokolleintrag offen und
+enthält nur noch die gescheiterten Schritte – „Rückgängig“ ist wiederholbar, ohne spätere Änderungen zu überschreiben. Dateien
+im Undo immer mit `Plakette_Log::delete_path()` löschen (prüft das Ergebnis). Test: `wp eval-file tests/undo-files.php`.
+
 ## Bilder durch WebP ersetzen
 `Plakette_Image_Replace::to_webp( $id, $max, $undo )` (`modules/image-replace.php`): WebP-Fassung als neue Hauptdatei des Anhangs,
 Größen neu erzeugt, alle Adressen in `post_content` und Post-Meta umgeschrieben – serialisierte Daten über einen eigenen
