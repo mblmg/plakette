@@ -132,6 +132,22 @@ class Plakette_Env {
 		return '';
 	}
 
+	/** @var array constant => bool: lines this request added (true) or removed (false) – the constant itself is only read at the next start. */
+	private static $defines = array();
+
+	/** Is this constant switched on – also right after Plakette changed the line? */
+	public static function constant_on( $name ) {
+		return self::$defines[ $name ] ?? ( defined( $name ) && constant( $name ) );
+	}
+
+	/** The new wp-config.php must count from the next request on, also with a slow or fixed OPcache. */
+	private static function wpconfig_changed( $path, $name, $on ) {
+		self::$defines[ $name ] = $on;
+		if ( function_exists( 'wp_opcache_invalidate' ) ) {
+			wp_opcache_invalidate( $path, true );
+		}
+	}
+
 	/**
 	 * Adds `define( 'NAME', true ); // Plakette` right after the opening PHP tag.
 	 * Only touches the file when the constant is not defined anywhere in it.
@@ -156,6 +172,7 @@ class Plakette_Env {
 		if ( false === file_put_contents( $path, $new, LOCK_EX ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
 			return new WP_Error( 'plakette_wpconfig', __( 'Die Datei wp-config.php konnte nicht geschrieben werden.', 'plakette' ) );
 		}
+		self::wpconfig_changed( $path, $name, true );
 		return array( 'wpconfig_define', $name );
 	}
 
@@ -175,6 +192,7 @@ class Plakette_Env {
 		if ( false === file_put_contents( $path, $new, LOCK_EX ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions
 			return new WP_Error( 'plakette_wpconfig', __( 'Die Datei wp-config.php konnte nicht geschrieben werden.', 'plakette' ) );
 		}
+		self::wpconfig_changed( $path, $name, false );
 		return true;
 	}
 

@@ -465,7 +465,39 @@
 	}
 
 	function body( c ) {
-		return bodyInner( c ) + cleanupForm( c ) + ignoredList( c );
+		return bodyInner( c ) + cleanupForm( c ) + switchForm( c ) + ignoredList( c );
+	}
+
+	/** An extra switch inside a check (c.switch), independent of its finding: shown in every state. */
+	function switchForm( c ) {
+		const x = c.switch;
+		if ( ! x ) {
+			return '';
+		}
+		const button = x.on
+			? ''
+			: x.blocked
+				? `<p class="plk-blocked">${ esc( x.blocked ) }</p>`
+				: `<div class="plk-form"><button class="plk-btn" data-action="switch" data-id="${ esc( c.id ) }" ${ ui.busy ? 'disabled' : '' }>${ esc( x.fix_label ) }</button></div>`;
+		return `<div class="plk-cleanup"><h4>${ esc( x.title ) }</h4><p>${ esc( x.text ) }</p>${ button }</div>`;
+	}
+
+	async function runSwitch( id ) {
+		const c = byId( id );
+		if ( ! c || ! c.switch ) {
+			return;
+		}
+		ui.busy = id;
+		render();
+		try {
+			const res = await api( '/fix', 'POST', { check: id, run: runId(), value: c.switch.value } );
+			setState( res );
+			toast( res.message, { run: res.run, check: id } );
+		} catch ( e ) {
+			toast( e.message, null, true );
+		}
+		ui.busy = null;
+		render();
 	}
 
 	function cleanupForm( c ) {
@@ -1481,6 +1513,8 @@
 			ignoreItems( id, byId( id ).ignored || [], false );
 		} else if ( a === 'save-settings' ) {
 			saveSettings( id );
+		} else if ( a === 'switch' ) {
+			runSwitch( id );
 		} else if ( a === 'save-choice' ) {
 			saveChoice( id );
 		} else if ( a === 'update-check' ) {

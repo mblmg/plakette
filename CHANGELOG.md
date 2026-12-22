@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0] - 2026-12-22
+
+### Neu
+- **Keine neuen Standard-Themes mehr durch WordPress-Updates.** Im Prüfpunkt „Automatische Updates“ gibt es dafür jetzt einen Schalter.
+  Plakette trägt dann `CORE_UPGRADE_SKIP_NEW_BUNDLED` in die wp-config.php ein. Installierte Themes und alle Updates bleiben davon
+  unberührt. Der Schalter ist freiwillig, zählt nicht als Mangel und lässt sich im Protokoll rückgängig machen.
+
 ## [1.11.1] - 2026-12-22
 
 ### Behoben

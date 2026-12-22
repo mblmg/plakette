@@ -1373,7 +1373,35 @@ class Plakette_Check_Sec_Auto_Updates extends Plakette_Security_Check {
 		return array( $plugins, $themes );
 	}
 
+	const SKIP_THEMES = 'CORE_UPGRADE_SKIP_NEW_BUNDLED';
+
+	/** Extra switch in this check: WordPress updates without the new default theme. */
+	private static function theme_switch() {
+		$on    = Plakette_Env::constant_on( self::SKIP_THEMES );
+		$path  = Plakette_Env::wpconfig_path();
+		$extra = array(
+			'title' => __( 'Neue Standard-Themes gar nicht erst mitbringen lassen', 'plakette' ),
+			'on'    => $on,
+			'text'  => $on
+				? __( 'Eingeschaltet: Updates von WordPress bringen keine neuen Standard-Themes mehr mit. Hat Plakette das eingetragen, nimmst du es im Protokoll zurück.', 'plakette' )
+				: __( 'WordPress installiert mit großen Updates oft ein neues Standard-Theme. Mit diesem Schalter lässt es das. Plakette trägt dafür eine Zeile in die Datei wp-config.php ein. Installierte Themes und alle Updates bleiben davon unberührt. Im Protokoll lässt es sich rückgängig machen.', 'plakette' ),
+		);
+		if ( ! $on ) {
+			$extra['value']     = 'skip_themes';
+			$extra['fix_label'] = __( 'Keine neuen Standard-Themes mehr', 'plakette' );
+			if ( defined( self::SKIP_THEMES ) || ! $path || ! wp_is_writable( $path ) ) {
+				/* translators: %s: line of PHP code */
+				$extra['blocked'] = sprintf( __( 'Plakette kann die wp-config.php hier nicht ändern. Trage dort selbst ein: %s', 'plakette' ), "define( '" . self::SKIP_THEMES . "', true );" );
+			}
+		}
+		return $extra;
+	}
+
 	public function run( Plakette_Context $ctx ) {
+		return $this->look() + array( 'switch' => self::theme_switch() );
+	}
+
+	private function look() {
 		if ( ( defined( 'AUTOMATIC_UPDATER_DISABLED' ) && AUTOMATIC_UPDATER_DISABLED ) || ! wp_is_file_mod_allowed( 'automatic_updater' ) ) {
 			return $this->skip( __( 'Automatische Updates sind auf dieser Website grundsätzlich abgeschaltet (z. B. vom Hoster). Dann kümmert sich meist der Hoster oder eine Agentur um Updates.', 'plakette' ) );
 		}
@@ -1410,6 +1438,17 @@ class Plakette_Check_Sec_Auto_Updates extends Plakette_Security_Check {
 	}
 
 	public function fix( array $req, array &$undo ) {
+		if ( 'skip_themes' === ( $req['value'] ?? '' ) ) {
+			if ( Plakette_Env::constant_on( self::SKIP_THEMES ) ) {
+				return new WP_Error( 'plakette_wpconfig', __( 'Das ist schon eingeschaltet.', 'plakette' ) );
+			}
+			$op = Plakette_Env::add_wpconfig_define( self::SKIP_THEMES );
+			if ( is_wp_error( $op ) ) {
+				return $op;
+			}
+			$undo[] = $op;
+			return __( 'WordPress bringt bei Updates keine neuen Standard-Themes mehr mit.', 'plakette' );
+		}
 		if ( ! empty( $req['items'] ) ) {
 			return Plakette_Check_Sec_Inactive::remove_themes( (array) $req['items'] ); // Second button: „Ausgewählte Themes löschen“.
 		}
