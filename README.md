@@ -82,6 +82,7 @@ Testseite mit absichtlich eingebauten Mängeln, echtes WordPress (Playground), P
 
 ## Entwickeln und veröffentlichen
 - Aufbau und Konventionen: [`docs/DEVELOPING.md`](docs/DEVELOPING.md)
+- Geplante Funktionen: [`ROADMAP.md`](ROADMAP.md)
 - `tools/lint.sh`: PHP-Syntax aller Dateien
 - `tests/e2e.sh 8.3`: Ende-zu-Ende-Test in echtem WordPress
 - `tools/build.sh`: baut `exports/plakette.zip`

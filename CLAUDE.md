@@ -46,6 +46,7 @@ domains and takes it online/offline in the project's **Website** tab; `studio si
 
 - Plugin „Plakette – Website-Hauptuntersuchung“ (früher Prüfstand) in `src/plakette/` (German UI, du-form; legal texts for visitors Sie-form).
   Author „i-make.media | Magnus Brühl“. Areas: legal (Rechtliches: Impressum, Datenschutz/DSGVO, Cookie-Banner, BFSG), security, speed, seo.
+- Planned features: `ROADMAP.md` – keep it up to date when something ships or is decided.
 - Architecture + conventions: `docs/DEVELOPING.md`. Requires PHP ≥ 8.2 (only versions with security support; raise when 8.2 hits EOL end of 2026). Lint: `tools/lint.sh` (PHP-WASM). Build zip: `tools/build.sh` → `exports/plakette.zip`.
 - Distribution: GitHub repo `mblmg/plakette` (= this project), tag `vX.Y.Z` → `.github/workflows/release.yml` builds `plakette.zip` release asset;
   `includes/class-updater.php` (Update URI header) auto-updates installs. Prepare a version: `tools/release.sh X.Y.Z [--push]`.

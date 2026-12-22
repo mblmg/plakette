@@ -97,7 +97,7 @@ Bleibt ein JPEG nach dem Verkleinern über 350 KB und liefert niemand eine WebP-
 gleich durch WebP. Test: `wp eval-file tests/image-screen.php`.
 
 **Was Besucher laden (`Plakette_Image_Delivery::images()`):** `<img>`/`<picture>` und Inline-Hintergründe (`via` = `css`, eine Größe für alle
-Bildschirme, eigener Download; schließende Klammer darf fehlen). Hintergründe aus Stylesheets fehlen noch. `speed_webp` lässt `css` aus,
+Bildschirme, eigener Download; schließende Klammer darf fehlen). Hintergründe aus Stylesheets fehlen noch (geplant, siehe `ROADMAP.md`). `speed_webp` lässt `css` aus,
 weil `<picture>` dort nicht hilft. `pick()` entspricht Chromium (kleinste Fassung ≥ Bedarf, an 459 Fällen gemessen, kein geometrisches
 Mittel); `sizes="auto"` ist geschätzt (Bildschirm minus `AUTO_MARGIN`). `converted_id()` findet das Mediathek-Bild zu einer veralteten
 Adresse (andere Endung) – nie wie den Anhang selbst behandeln. Test: `wp eval-file tests/image-delivery.php`.
