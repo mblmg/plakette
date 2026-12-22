@@ -471,6 +471,9 @@
 		if ( c.notes && c.notes.length ) {
 			html += `<ul class="plk-notes">${ c.notes.map( ( n ) => `<li>${ esc( n ) }</li>` ).join( '' ) }</ul>`;
 		}
+		if ( c.ignorable && c.hints && c.hints.length ) {
+			html += `<p><button class="plk-btn is-small is-quiet" data-action="ignore-hints" data-id="${ esc( c.id ) }" ${ ui.busy ? 'disabled' : '' }>${ c.hints.length === 1 ? 'Den Hinweis zu 1 Bild ignorieren' : `Hinweise zu ${ c.hints.length } Bildern ignorieren` }</button></p>`;
+		}
 		if ( c.links && c.links.length ) {
 			html += `<p class="plk-links">${ c.links.map( ( l ) => `<a href="${ esc( l.url ) }" target="_blank" rel="noopener">${ esc( l.label ) }<span class="screen-reader-text"> (neues Fenster)</span></a>` ).join( ' · ' ) }</p>`;
 		}
@@ -558,6 +561,8 @@
 		render();
 	}
 
+	const ignoreLabel = ( selected, all ) => ( selected === all && all > 1 ? `Alle ${ all } ignorieren` : `Ausgewählte ignorieren (${ selected })` );
+
 	function itemsForm( c, disabled ) {
 		const d = draft( c );
 		const items = c.items || [];
@@ -593,12 +598,13 @@
 			</li>`;
 		} ).join( '' );
 		return `<div class="plk-items">
-			${ c.ignorable ? '<p class="plk-help">Kein echter Mangel? Mit „Ignorieren“ nimmst du ein Bild aus der Liste – es zählt dann nicht mehr. Unten kannst du das jederzeit zurücknehmen.</p>' : '' }
+			${ c.ignorable ? '<p class="plk-help">Kein echter Mangel? Mit „Ignorieren“ nimmst du ein Bild aus der Liste, mit dem Knopf unter der Liste alle ausgewählten auf einmal. Die Bilder bleiben unverändert und zählen nicht mehr. Das kannst du jederzeit zurücknehmen.</p>' : '' }
 			${ f ? `<p class="plk-items-field">${ esc( f.label ) }</p>` : '' }
 			<ul>${ lis }</ul>
 			<div class="plk-items-foot">
 				${ items.length > 8 && ! d.expanded ? `<button class="plk-btn is-quiet" data-action="expand" data-id="${ esc( c.id ) }">Alle ${ items.length } anzeigen</button>` : '' }
 				<button class="plk-btn is-quiet" data-action="pick-all" data-id="${ esc( c.id ) }">${ selected === items.length ? 'Keine auswählen' : 'Alle auswählen' }</button>
+				${ c.ignorable ? `<button class="plk-btn" data-action="ignore-picked" data-id="${ esc( c.id ) }" ${ disabled || ! selected ? 'disabled' : '' }>${ ignoreLabel( selected, items.length ) }</button>` : '' }
 				<button class="plk-btn is-primary" data-action="fix" data-id="${ esc( c.id ) }" ${ disabled || ! selected ? 'disabled' : '' }>${ esc( c.fix_label ) } (${ selected })</button>
 			</div>
 		</div>`;
@@ -620,7 +626,7 @@
 		if ( ! list.length ) {
 			return '';
 		}
-		return `<details class="plk-ignored"><summary>Ausgenommen (${ list.length })</summary><ul>${ list.map( ( it ) => `<li><span>${ esc( it.label ) }</span> <button class="plk-btn is-small is-quiet" data-action="unignore" data-id="${ esc( c.id ) }" data-item="${ esc( it.id ) }" data-label="${ esc( it.label ) }" ${ ui.busy ? 'disabled' : '' }>Wieder prüfen</button></li>` ).join( '' ) }</ul></details>`;
+		return `<details class="plk-ignored"><summary>Ausgenommen (${ list.length })</summary>${ list.length > 1 ? `<p><button class="plk-btn is-small" data-action="unignore-all" data-id="${ esc( c.id ) }" ${ ui.busy ? 'disabled' : '' }>Alle ${ list.length } wieder prüfen</button></p>` : '' }<ul>${ list.map( ( it ) => `<li><span>${ esc( it.label ) }</span> <button class="plk-btn is-small is-quiet" data-action="unignore" data-id="${ esc( c.id ) }" data-item="${ esc( it.id ) }" data-label="${ esc( it.label ) }" ${ ui.busy ? 'disabled' : '' }>Wieder prüfen</button></li>` ).join( '' ) }</ul></details>`;
 	}
 
 	/* ------------------------------------------------------------ fields (forms in checks and settings) */
@@ -969,11 +975,15 @@
 		return ' Damit auch aktualisiert: ' + also.map( ( a ) => `${ a.title } (${ word( a ) })` ).join( ', ' ) + '.';
 	}
 
-	async function ignoreItem( id, item, label, on ) {
+	/** Ignores entries of a check (or takes them back in): list = [ { id, label } ], one request for all. */
+	async function ignoreItems( id, list, on ) {
+		if ( ! list.length ) {
+			return;
+		}
 		ui.busy = 'ignore';
 		render();
 		try {
-			const res = await api( '/ignore', 'POST', { check: id, item, label, on } );
+			const res = await api( '/ignore', 'POST', { check: id, items: list.map( ( it ) => ( { id: it.id, label: it.label } ) ), on } );
 			setState( res );
 			delete ui.drafts[ id ];
 			toast( res.message );
@@ -1448,7 +1458,15 @@
 			ui.logAll = true;
 			render();
 		} else if ( a === 'ignore' || a === 'unignore' ) {
-			ignoreItem( id, t.dataset.item, t.dataset.label || '', a === 'ignore' );
+			ignoreItems( id, [ { id: t.dataset.item, label: t.dataset.label || '' } ], a === 'ignore' );
+		} else if ( a === 'ignore-picked' ) {
+			const c = byId( id );
+			const d = draft( c );
+			ignoreItems( id, ( c.items || [] ).filter( ( it ) => d.items[ it.id ] && d.items[ it.id ].checked ), true );
+		} else if ( a === 'ignore-hints' ) {
+			ignoreItems( id, byId( id ).hints || [], true );
+		} else if ( a === 'unignore-all' ) {
+			ignoreItems( id, byId( id ).ignored || [], false );
 		} else if ( a === 'save-settings' ) {
 			saveSettings( id );
 		} else if ( a === 'save-choice' ) {
@@ -1584,6 +1602,11 @@
 			if ( btn ) {
 				btn.textContent = `${ c.fix_label } (${ selected })`;
 				btn.disabled = ! selected || !! ui.busy;
+			}
+			const ign = app.querySelector( `[data-action="ignore-picked"][data-id="${ CSS.escape( c.id ) }"]` );
+			if ( ign ) {
+				ign.textContent = ignoreLabel( selected, ( c.items || [] ).length );
+				ign.disabled = ! selected || !! ui.busy;
 			}
 		}
 	}

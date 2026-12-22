@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.10.0] - 2026-12-22
+
+### Neu
+- **Bemängelte Bilder alle auf einmal ignorieren.** Im Prüfpunkt „Bilder sind nicht unnötig groß“ gibt es jetzt den Knopf
+  „Alle ignorieren“. Wählst du einzelne Bilder ab, ignoriert er nur die ausgewählten. Unter „Ausgenommen“ holst du mit
+  „Alle wieder prüfen“ alles auf einmal zurück.
+
+### Geändert
+- **Ignorieren geht viel schneller, auch bei Shared Hosting.** Plakette ruft dafür keine Seiten mehr ab, sondern
+  rechnet mit dem letzten Prüfergebnis weiter. Nur beim Zurückholen wird neu gemessen.
+
+### Behoben
+- **Sprache der Seiten:** Stand WordPress auf Englisch und der Inhalt war deutsch, trug die Korrektur manchmal „en-US“ ein und
+  der Prüfpunkt blieb offen. Plakette beurteilt jetzt die Texte der ganzen Website statt nur der zuletzt geänderten Seiten.
+
 ## [1.9.0] - 2026-12-21
 
 ### Neu

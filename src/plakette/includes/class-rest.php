@@ -49,25 +49,50 @@ class Plakette_Rest {
 		return rest_ensure_response( $state );
 	}
 
-	/** Excludes one item of a check from the report (false positive) or takes it back in. */
+	/**
+	 * Excludes items of a check from the report (false positives) or takes them back in.
+	 * One item: item + label; several at once: items = [ [ id, label ], … ].
+	 */
 	public static function ignore( WP_REST_Request $request ) {
 		$id    = sanitize_key( (string) $request->get_param( 'check' ) );
-		$item  = sanitize_text_field( (string) $request->get_param( 'item' ) );
-		$label = sanitize_text_field( (string) $request->get_param( 'label' ) );
 		$check = Plakette_Auditor::get( $id );
-		if ( ! $check || '' === $item ) {
+		$list  = $request->get_param( 'items' );
+		if ( ! is_array( $list ) ) {
+			$list = array( array( 'id' => $request->get_param( 'item' ), 'label' => $request->get_param( 'label' ) ) );
+		}
+		$items = array();
+		foreach ( array_slice( $list, 0, 2000 ) as $it ) {
+			$key = is_array( $it ) && is_scalar( $it['id'] ?? null ) ? sanitize_text_field( (string) $it['id'] ) : '';
+			if ( '' !== $key ) {
+				$items[ $key ] = is_scalar( $it['label'] ?? null ) ? sanitize_text_field( (string) $it['label'] ) : '';
+			}
+		}
+		if ( ! $check || ! $items ) {
 			return new WP_Error( 'plakette_unknown', __( 'Unbekannte Prüfung.', 'plakette' ), array( 'status' => 400 ) );
 		}
 		$on = (bool) $request->get_param( 'on' );
-		Plakette_Check::set_ignored( $id, $item, $label, $on );
-		list( $report ) = Plakette_Auditor::refresh_related( $id, array() );
-		$state            = self::state( $report );
-		$state['message'] = $on
-			/* translators: %s: item */
-			? sprintf( __( '„%s“ wird nicht mehr als Mangel gezählt.', 'plakette' ), $label )
-			/* translators: %s: item */
-			: sprintf( __( '„%s“ wird wieder geprüft.', 'plakette' ), $label );
-		return rest_ensure_response( $state );
+		Plakette_Check::set_ignored_many( $id, $items, $on );
+		// Ignoring only takes known findings away – no need to fetch pages and images again (took ages on shared hosting).
+		$report = $on ? Plakette_Auditor::apply_ignored( $id ) : null;
+		if ( ! $report ) {
+			list( $report ) = Plakette_Auditor::refresh_related( $id, array() );
+		}
+		$n     = count( $items );
+		$label = (string) current( $items );
+		if ( 1 === $n ) {
+			$message = $on
+				/* translators: %s: item */
+				? sprintf( __( '„%s“ wird nicht mehr als Mangel gezählt.', 'plakette' ), $label )
+				/* translators: %s: item */
+				: sprintf( __( '„%s“ wird wieder geprüft.', 'plakette' ), $label );
+		} else {
+			$message = $on
+				/* translators: %d: number */
+				? sprintf( __( '%d Einträge werden nicht mehr als Mangel gezählt.', 'plakette' ), $n )
+				/* translators: %d: number */
+				: sprintf( __( '%d Einträge werden wieder geprüft.', 'plakette' ), $n );
+		}
+		return rest_ensure_response( array( 'report' => $report, 'message' => $message ) );
 	}
 
 	public static function update_check() {

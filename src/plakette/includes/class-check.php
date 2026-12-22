@@ -103,17 +103,34 @@ abstract class Plakette_Check {
 	}
 
 	public static function set_ignored( $check, $item, $label, $on ) {
+		self::set_ignored_many( $check, array( $item => $label ), $on );
+	}
+
+	/** @param array $items item id => label */
+	public static function set_ignored_many( $check, array $items, $on ) {
 		$all = get_option( self::IGNORED, array() );
 		$all = is_array( $all ) ? $all : array();
-		if ( $on ) {
-			$all[ $check ][ $item ] = '' !== $label ? $label : $item;
-		} else {
-			unset( $all[ $check ][ $item ] );
-			if ( empty( $all[ $check ] ) ) {
-				unset( $all[ $check ] );
+		foreach ( $items as $item => $label ) {
+			if ( $on ) {
+				$all[ $check ][ $item ] = '' !== (string) $label ? $label : $item;
+			} else {
+				unset( $all[ $check ][ $item ] );
 			}
 		}
+		if ( empty( $all[ $check ] ) ) {
+			unset( $all[ $check ] );
+		}
 		update_option( self::IGNORED, $all, false );
+	}
+
+	/**
+	 * New result after items were ignored, derived from the stored one without measuring again (slow on shared hosting).
+	 *
+	 * @param array $stored This check's entry in the stored report.
+	 * @return array|null Like run(); null = not possible, run the check.
+	 */
+	public function after_ignore( array $stored ) {
+		return null;
 	}
 
 	/* Helpers for subclasses. */

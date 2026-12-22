@@ -1279,16 +1279,36 @@ class Plakette_Check_A11y_Lang extends Plakette_Check {
 	public $fix_does  = 'Setzt beim Ausliefern jeder Seite die richtige Sprachangabe in das <html>-Element.';
 
 	/** Language the pages should declare: the module value, else German if the content is German, else the WordPress setting. */
-	public static function expected( $html ) {
+	public static function expected( Plakette_Context $ctx ) {
 		$set = Plakette_Modules::get( 'a11y_lang' );
 		if ( is_string( $set ) && '' !== $set ) {
 			return $set;
 		}
 		$wp = get_bloginfo( 'language' );
-		if ( 'de' !== Plakette_Legal::primary_lang( $wp ) && ! Plakette_Legal::multilingual() && self::looks_german( $html ) ) {
+		if ( 'de' !== Plakette_Legal::primary_lang( $wp ) && ! Plakette_Legal::multilingual() && self::looks_german( self::site_text( $ctx ) ) ) {
 			return 'de-DE';
 		}
 		return $wp;
+	}
+
+	/**
+	 * What the site itself writes: published posts and pages. Not the crawled sample pages – these are the most recently
+	 * changed ones, so the verdict could flip whenever another page was saved, e.g. between a fix and the check after it.
+	 * WordPress' own English example texts do not count. Only little text (page builders with own storage): the HTML.
+	 */
+	private static function site_text( Plakette_Context $ctx ) {
+		$text = '';
+		$n    = 0;
+		foreach ( $ctx->posts() as $post ) {
+			if ( in_array( $post->post_name, array( 'hello-world', 'sample-page' ), true ) ) {
+				continue;
+			}
+			$text .= ' ' . $post->post_title . ' ' . Plakette_Breakdance::content_for( $post );
+			if ( ++$n >= 100 ) {
+				break;
+			}
+		}
+		return str_word_count( wp_strip_all_tags( $text ) ) >= 60 || ! $ctx->home_ok() ? $text : $text . ' ' . implode( "\n", $ctx->all_html() );
 	}
 
 	public static function looks_german( $html ) {
@@ -1313,7 +1333,7 @@ class Plakette_Check_A11y_Lang extends Plakette_Check {
 		if ( ! $ctx->home_ok() ) {
 			return $this->no_html( $ctx );
 		}
-		$want  = self::expected( implode( "\n", $ctx->all_html() ) );
+		$want  = self::expected( $ctx );
 		$pages = array( 0 => $ctx->facts() ) + $ctx->samples();
 		$bad   = array();
 		$found = '';
@@ -1339,7 +1359,7 @@ class Plakette_Check_A11y_Lang extends Plakette_Check {
 
 	public function fix( array $req, array &$undo ) {
 		$ctx  = new Plakette_Context();
-		$want = self::expected( $ctx->home_ok() ? implode( "\n", $ctx->all_html() ) : '' );
+		$want = self::expected( $ctx );
 		Plakette_Log::set_module( 'a11y_lang', $want === get_bloginfo( 'language' ) ? true : $want, $undo );
 		return sprintf( __( 'Die Seiten tragen jetzt die Sprachangabe „%s“.', 'plakette' ), $want );
 	}

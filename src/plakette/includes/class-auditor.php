@@ -79,6 +79,32 @@ class Plakette_Auditor {
 		return null;
 	}
 
+	/**
+	 * Items of a check were ignored: derive its new result from the stored report. @return array|null report, or null
+	 * when the check has to run again.
+	 */
+	public static function apply_ignored( $id ) {
+		$report = get_option( self::OPTION );
+		$check  = self::get( $id );
+		if ( ! $check || ! is_array( $report ) || empty( $report['checks'] ) ) {
+			return null;
+		}
+		foreach ( $report['checks'] as $i => $c ) {
+			if ( $c['id'] !== $id ) {
+				continue;
+			}
+			$result = $check->after_ignore( $c );
+			if ( ! is_array( $result ) ) {
+				return null;
+			}
+			$report['checks'][ $i ] = array_merge( $check->meta(), $result, array( 'reads' => $c['reads'] ?? array() ) );
+			$report['scores']       = self::scores( $report['checks'] );
+			update_option( self::OPTION, $report, false );
+			return $report;
+		}
+		return null;
+	}
+
 	public static function evaluate( Plakette_Check $check, Plakette_Context $ctx ) {
 		Plakette_Modules::start_reading();
 		try {

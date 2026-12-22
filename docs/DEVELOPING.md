@@ -53,10 +53,19 @@ HTML), trägt die Prüfung es in `public $watch = array( 'modul', … )` ein.
 ## Falschbefunde ausnehmen
 Item-Prüfungen können einzelne Einträge ausnehmen lassen: im Ergebnis `ignorable => true` und `ignored => $this->ignored_list()`,
 in `run()` die Einträge aus `$this->ignored()` überspringen (Option `plakette_ignored`, REST `/ignore`). Vorbild: `speed_images`.
+REST `/ignore` nimmt mehrere Einträge auf einmal (`items: [{id,label},…]`); die Oberfläche bietet „Alle N ignorieren“, „Ausgewählte
+ignorieren“ und „Alle N wieder prüfen“. **Ignorieren misst nicht neu:** `Plakette_Auditor::apply_ignored()` leitet das Ergebnis über
+`after_ignore( $stored )` der Prüfung aus dem gespeicherten Bericht ab (kein Seitenabruf, wichtig auf Shared Hosting). Liefert
+`after_ignore()` `null` (Standard), läuft die Prüfung neu; ebenso beim Zurücknehmen. Test: `wp eval-file tests/image-ignore.php`.
 `item_field.decorative = true` zeigt je Eintrag „Zeigt etwas Wichtiges“ / „Nur Schmuck (dekorativ)“; der Fix bekommt dann
 `$req['items'][…]['decorative']` (bool). Gespeicherte alt-Texte für ausgelieferte Bilder: `Plakette_Img_Alt` (Modul `img_alts`,
 Schlüssel = Dateipfad ohne Größe, `''` = Schmuck; Test `wp eval-file tests/img-alt.php`).
 Items können `where` tragen (`[ label, url, edit ]` – Fundstellen, z. B. `Plakette_Image_Usage::places()`).
+
+## Sprache der Seiten (a11y_lang)
+`expected()` beurteilt die Texte der Website (bis zu 100 Beiträge/Seiten), **nicht die Stichprobe**: Das sind die zuletzt geänderten
+Seiten, das Urteil könnte zwischen Fix und Nachprüfung kippen. Nur bei weniger als 60 Wörtern zählt auch das HTML.
+Test: `wp eval-file tests/site-lang.php`.
 
 ## Bilder durch WebP ersetzen
 `Plakette_Image_Replace::to_webp( $id, $max, $undo )` (`modules/image-replace.php`): WebP-Fassung als neue Hauptdatei des Anhangs,

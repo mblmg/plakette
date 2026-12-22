@@ -316,20 +316,16 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		}
 
 		$items        = array();
-		$total        = 0;
 		$notes        = array();
 		$unused       = 0;
 		$unused_bytes = 0;
 		$ignored = $this->ignored();
-		$skipped = 0;
 		$fine      = 0;
 		$fine_list = array();
-		$worst     = 0;
 		foreach ( $big as $id => $info ) {
 			list( $file, $bytes, $w, $h ) = $info;
 			if ( isset( $ignored[ 'att:' . $id ] ) ) {
-				++$skipped; // the user marked it as a false positive
-				continue;
+				continue; // the user marked it as a false positive
 			}
 			// A big original only costs visitors when they get it: judge what is delivered, not the library.
 			if ( isset( $delivered[ $id ] ) && $delivered[ $id ] <= self::max_delivered() ) {
@@ -359,8 +355,6 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 				$fine_list[] = sprintf( '%s (%s)', wp_basename( $file ), self::size( $delivered[ $id ] ?? $bytes ) );
 				continue;
 			}
-			$worst   = max( $worst, isset( $delivered[ $id ] ) ? $delivered[ $id ] : PHP_INT_MAX );
-			$total  += $bytes;
 			$sub     = isset( $delivered[ $id ] )
 				? sprintf( __( '%1$s, %2$d × %3$d px – Besucher laden %4$s', 'plakette' ), self::size( $bytes ), $w, $h, self::size( $delivered[ $id ] ) )
 				: sprintf( '%s, %d × %d px', self::size( $bytes ), $w, $h );
@@ -375,13 +369,18 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 				'thumb'  => wp_get_attachment_image_url( $id, 'thumbnail' ),
 				'edit'   => admin_url( 'post.php?post=' . $id . '&action=edit' ),
 				'where'  => Plakette_Image_Usage::places( $id, $file ),
+				'bytes'  => $bytes,
+				'load'   => $delivered[ $id ] ?? 0, // 0 = not measured
 			);
 		}
+		// Heavy deliveries the button cannot help with: hints, each can be ignored, too.
+		$hints = array();
 		foreach ( $heavy as $row ) {
+			$hint = array( 'id' => 'url:' . md5( $row['fallback'] ), 'label' => rawurldecode( wp_basename( (string) wp_parse_url( $row['fallback'], PHP_URL_PATH ) ) ) );
 			if ( ! $row['attachment'] ) {
-				$notes[] = Plakette_Image_Delivery::describe( $row ) . ' ' . __( '(nicht aus der Mediathek – im Theme/Page Builder verkleinern)', 'plakette' );
-			} elseif ( isset( $big[ $row['attachment'] ] ) && ! self::gets_original( array( $row ), $row['attachment'], $big[ $row['attachment'] ][0] ) ) {
-				$notes[] = sprintf( __( '%1$s – eine von WordPress erzeugte Bildgröße, nicht das Original. Prüfe, ob das Bild auf der Seite kleiner angezeigt werden kann.', 'plakette' ), self::delivered_names( $row ) );
+				$hints[] = $hint + array( 'text' => Plakette_Image_Delivery::describe( $row ) . ' ' . __( '(nicht aus der Mediathek – im Theme/Page Builder verkleinern)', 'plakette' ) );
+			} elseif ( isset( $big[ $row['attachment'] ] ) && ! isset( $ignored[ 'att:' . $row['attachment'] ] ) && ! self::gets_original( array( $row ), $row['attachment'], $big[ $row['attachment'] ][0] ) ) {
+				$hints[] = $hint + array( 'text' => sprintf( __( '%1$s – eine von WordPress erzeugte Bildgröße, nicht das Original. Prüfe, ob das Bild auf der Seite kleiner angezeigt werden kann.', 'plakette' ), self::delivered_names( $row ) ) );
 			}
 		}
 		if ( $covered ) {
@@ -391,12 +390,7 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 				$who ? ' (' . sprintf( __( '%s liefert moderne Formate aus', 'plakette' ), implode( ', ', array_keys( $who ) ) ) . ')' : ''
 			);
 		}
-		$info = 0;
-		if ( $covered ) {
-			++$info;
-		}
 		if ( $fine ) {
-			++$info;
 			$notes[] = sprintf(
 				/* translators: 1: number, 2: list of files with sizes, 3: size, 4: "höchstens 1920 px groß" */
 				_n( '%1$d Bild kommt etwas über %3$s an, ist aber %4$s und schon im WebP-/AVIF-Format: %2$s. Kleiner geht es nur mit sichtbarem Qualitätsverlust – kein Mangel.', '%1$d Bilder kommen etwas über %3$s an, sind aber %4$s und schon im WebP-/AVIF-Format: %2$s. Kleiner geht es nur mit sichtbarem Qualitätsverlust – kein Mangel.', $fine, 'plakette' ),
@@ -407,29 +401,54 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			);
 		}
 		if ( $unused ) {
-			++$info;
 			$notes[] = sprintf(
 				_n( '%1$d großes Bild (%2$s) liegt nur in der Mediathek und wird auf keiner Seite verwendet – es bremst niemanden und zählt nicht als Mangel.', '%1$d große Bilder (zusammen %2$s) liegen nur in der Mediathek und werden auf keiner Seite verwendet – sie bremsen niemanden und zählen nicht als Mangel.', $unused, 'plakette' ),
 				$unused,
 				self::size( $unused_bytes )
 			);
 		}
-		if ( $skipped ) {
-			++$info;
-			/* translators: %d: number of images */
-			$notes[] = sprintf( _n( '%d Bild hast du als Falschbefund ausgenommen.', '%d Bilder hast du als Falschbefund ausgenommen.', $skipped, 'plakette' ), $skipped );
+		return $this->verdict( $items, $hints, $notes );
+	}
+
+	/** Ignored images only leave the known findings – no new measurement. */
+	public function after_ignore( array $stored ) {
+		if ( ! isset( $stored['base_notes'], $stored['hints'] ) ) {
+			return null; // report from before 1.10.0
 		}
+		return $this->verdict( (array) ( $stored['items'] ?? array() ), $stored['hints'], $stored['base_notes'] );
+	}
+
+	/**
+	 * Result from the findings, without what the user ignored.
+	 *
+	 * @param array $items Images the button can shrink (with bytes, load). @param array $hints [ id, label, text ]
+	 * @param array $base  Notes that are no findings.
+	 */
+	private function verdict( array $items, array $hints, array $base ) {
+		$ignored = $this->ignored();
+		$open    = fn( $it ) => ! isset( $ignored[ $it['id'] ] );
+		$items   = array_values( array_filter( $items, $open ) );
+		$hints   = array_values( array_filter( $hints, $open ) );
+		$notes   = array_merge( array_column( $hints, 'text' ), $base );
+		if ( $ignored ) {
+			/* translators: %d: number of images */
+			$notes[] = sprintf( _n( '%d Bild hast du als Falschbefund ausgenommen.', '%d Bilder hast du als Falschbefund ausgenommen.', count( $ignored ), 'plakette' ), count( $ignored ) );
+		}
+		$total = array_sum( array_column( $items, 'bytes' ) );
+		$worst = $items ? max( array_map( fn( $it ) => $it['load'] ? $it['load'] : PHP_INT_MAX, $items ) ) : 0;
 		$extra = array(
 			'ignorable' => true,
 			'ignored'   => $this->ignored_list(),
 			'choice'    => Plakette_Image_Limit::choice(),
 			'fix_does'  => self::does(),
+			'hints'      => $hints,
+			'base_notes' => $base,
 		);
 		if ( ! $items ) {
-			$detail = $notes && count( $notes ) > $info
+			$detail = $hints
 				? __( 'Kein Original ist zu groß – aber manche Bilder kommen bei Besuchern noch recht schwer an.', 'plakette' )
 				: __( 'Besucher laden keine unnötig großen Bilder.', 'plakette' );
-			return $notes && count( $notes ) > $info
+			return $hints
 				? $this->warn( $detail, array( 'notes' => $notes, 'kind' => 'none' ) + $extra )
 				: $this->pass( $detail, ( $notes ? array( 'notes' => $notes ) : array() ) + $extra );
 		}
