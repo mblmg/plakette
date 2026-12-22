@@ -4,7 +4,8 @@
  *
  * Modules (Plakette_Modules keys):
  *   sec_headers    array name => value  – security headers for front-end pages (send_headers). The same list is written
- *                                         to wp-content/plakette-headers.json, which the page-cache drop-in reads.
+ *                                         to wp-content/plakette-headers.json, which the page-cache drop-in reads, and
+ *                                         to .htaccess (write_header_rules()), which also covers pages other caches serve.
  *   no_xmlrpc      true                 – xmlrpc.php answers 403, no X-Pingback header, no RSD link.
  *   no_user_enum   true                 – ?author=N redirects anonymous visitors home, no users in REST/sitemap/oEmbed.
  *   login_limit    true                 – 5 failed logins per IP in 15 minutes lock that IP for 15 minutes; generic errors.
@@ -255,9 +256,132 @@ class Plakette_Security {
 		return WP_CONTENT_DIR . '/plakette-headers.json';
 	}
 
+	/* Server rules: a page cache answers before WordPress (and send_headers()) runs, but its answer still passes Apache. */
+
+	const HEADERS_MARKER = 'Plakette Sicherheits-Header';
+	const HEADERS_FAILED = 'plakette_header_rules_failed'; // transient: this server does not take the rules
+	const HEADERS_TEST   = 'plakette_header_test';         // transient with the token of a running self-test
+
+	/**
+	 * Rules for .htaccess. Where they stand in the file does not matter: Apache adds the headers when the answer leaves.
+	 *
+	 * @param array  $list  Header name => value.
+	 * @param string $style 'expr' (Apache 2.4.10+): adds a header only if the answer does not have it yet – no duplicates, and
+	 *                      values set by other plugins win. 'plain': for servers without expressions (LiteSpeed).
+	 */
+	public static function header_rules( array $list, $style ) {
+		$rules = array();
+		foreach ( $list as $name => $value ) {
+			if ( ! is_string( $name ) || ! is_string( $value ) || ! preg_match( '/^[A-Za-z-]+$/', $name ) || preg_match( '/[\r\n\\\\]/', $value ) ) {
+				continue;
+			}
+			$frame = 'x-frame-options' === strtolower( $name );
+			// In a header value % starts a format code, quotes end the argument.
+			$text = str_replace( array( '%', '"' ), array( '%%', '\\"' ), $value );
+			if ( 'plain' === $style ) {
+				$rules[] = '    Header set ' . $name . ' "' . $text . '"' . ( $frame ? ' env=!plakette_embed' : '' );
+				continue;
+			}
+			$cond = '-z %{resp:' . $name . '} && %{THE_REQUEST} !~ m#/wp-admin/#';
+			if ( $frame ) {
+				$cond .= ' && %{THE_REQUEST} !~ m#[/?&]embed[/=& ]#'; // Embeds of your posts must stay embeddable.
+			} elseif ( 'strict-transport-security' === strtolower( $name ) ) {
+				$cond .= " && ( %{HTTPS} == 'on' || %{HTTP:X-Forwarded-Proto} == 'https' )";
+			}
+			$rules[] = '    Header always set ' . $name . ' "' . $text . '" "expr=' . $cond . '"';
+		}
+		if ( ! $rules ) {
+			return array();
+		}
+		$before = 'plain' === $style ? array( '<IfModule mod_setenvif.c>', '  SetEnvIf Request_URI "/embed/?$" plakette_embed', '</IfModule>' ) : array();
+		return array_merge(
+			$before,
+			array( '<IfModule mod_headers.c>', '  <FilesMatch "\.(php|html?)(\.gz)?$">' ),
+			$rules,
+			array( '  </FilesMatch>', '</IfModule>' )
+		);
+	}
+
+	/** Are our header rules in .htaccess? '' = no, otherwise the style. */
+	public static function header_rules_style() {
+		$path = Plakette_Env::htaccess_path();
+		$text = is_readable( $path ) ? (string) file_get_contents( $path ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( ! preg_match( '/^# BEGIN ' . preg_quote( self::HEADERS_MARKER, '/' ) . '\s*$(.*?)^# END ' . preg_quote( self::HEADERS_MARKER, '/' ) . '/ms', $text, $m ) || false === strpos( $m[1], 'Header ' ) ) {
+			return '';
+		}
+		return false !== strpos( $m[1], 'expr=' ) ? 'expr' : 'plain';
+	}
+
+	/**
+	 * Home page as a visitor gets it, with Plakette's own PHP headers held back – what arrives comes from the server rules.
+	 * The token keeps others from switching the headers off through the address.
+	 */
+	private static function header_probe() {
+		$token = wp_generate_password( 20, false );
+		set_transient( self::HEADERS_TEST, $token, MINUTE_IN_SECONDS );
+		$res = self::request( add_query_arg( self::HEADERS_TEST, $token, home_url( '/' ) ), array( 'timeout' => 20 ) );
+		delete_transient( self::HEADERS_TEST );
+		return $res;
+	}
+
+	/**
+	 * Writes the header rules to .htaccess and tests them at once. If the server does not accept them, the file is put
+	 * back exactly as it was.
+	 *
+	 * @return array|false|WP_Error Undo op, false = the server does not take the rules, WP_Error = not writable.
+	 */
+	public static function write_header_rules( array $list ) {
+		$path   = Plakette_Env::htaccess_path();
+		$exists = file_exists( $path );
+		$old    = $exists ? file_get_contents( $path ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( ! Plakette_Env::htaccess_writable() || false === $old ) {
+			return new WP_Error( 'plakette_htaccess', __( 'Die Datei .htaccess ist nicht beschreibbar.', 'plakette' ) );
+		}
+		$had    = '' !== self::header_rules_style();
+		$before = self::header_probe();
+		$styles = false !== stripos( Plakette_Env::server_name(), 'litespeed' ) ? array( 'plain' ) : array( 'expr', 'plain' );
+		foreach ( $before['ok'] ? $styles : array() as $style ) {
+			$op = Plakette_Env::write_htaccess_block( self::HEADERS_MARKER, self::header_rules( $list, $style ) );
+			if ( is_wp_error( $op ) ) {
+				break;
+			}
+			$after = self::header_probe();
+			$works = $after['ok'] && $after['status'] === $before['status'];
+			foreach ( array_keys( $list ) as $name ) {
+				$works = $works && ! empty( $after['headers'][ strtolower( $name ) ] );
+			}
+			if ( $works ) {
+				delete_transient( self::HEADERS_FAILED );
+				return $had ? array( 'callback', 'Plakette_Security::sync_header_rules' ) : $op;
+			}
+		}
+		if ( $exists ) {
+			file_put_contents( $path, $old, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		} else {
+			wp_delete_file( $path );
+		}
+		set_transient( self::HEADERS_FAILED, 1, WEEK_IN_SECONDS );
+		return false;
+	}
+
+	/** Undo of a later change to the list: write the rules again from the restored module. */
+	public static function sync_header_rules() {
+		$style = self::header_rules_style();
+		if ( '' !== $style ) {
+			$list = Plakette_Modules::get( 'sec_headers', array() );
+			Plakette_Env::write_htaccess_block( self::HEADERS_MARKER, self::header_rules( is_array( $list ) ? $list : array(), $style ) );
+		}
+	}
+
 	public static function send_headers( $wp = null ) {
 		if ( headers_sent() || is_admin() ) {
 			return;
+		}
+		if ( isset( $_GET[ self::HEADERS_TEST ] ) && is_string( $_GET[ self::HEADERS_TEST ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			$token = get_transient( self::HEADERS_TEST );
+			if ( is_string( $token ) && '' !== $token && hash_equals( $token, sanitize_text_field( wp_unslash( $_GET[ self::HEADERS_TEST ] ) ) ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+				return;
+			}
 		}
 		$list = Plakette_Modules::get( 'sec_headers' );
 		if ( ! is_array( $list ) ) {

@@ -160,6 +160,14 @@ fehlen“) prüft, dass es sie gibt und dass sie wirken – der Test muss „kei
   der `.htaccess`: `Plakette_Env::write_htaccess_block( $marker, $zeilen, true )` – danach immer selbst testen und
   bei Fehler sofort zurücknehmen.
 
+- **Antwort-Header** gehören zusätzlich in die `.htaccess` (`Plakette_Security::write_header_rules()`): Ein Seiten-Cache antwortet vor
+  WordPress, seine Antwort läuft aber noch durch Apache. Die Position in der Datei ist dafür egal. `expr=-z %{resp:…}` verhindert
+  doppelte Header, `/embed/` bekommt kein X-Frame-Options, LiteSpeed die einfache Regelart (`plain`). Der Selbsttest hält die PHP-Header
+  zurück (Einmal-Kennwort im Transient). Test auf echtem Apache mit fremdem Seiten-Cache: `tests/header-rules.php`.
+- **Zweite Aktion in einem Prüfpunkt:** Ergebnis-Extra `cleanup` (`title,intro,warning,fix_label,items`) zeigt unter dem Hauptknopf eine
+  Auswahlliste mit eigenem Knopf; `fix()` bekommt dann `$req['items']`. Nur für Aktionen ohne Rückgängig. Vorbild: `security_auto_updates`.
+  `public $related = array( 'id' )` prüft nach einem Fix weitere Punkte neu, die kein Modul verbindet.
+
 ## Testen
 - `tools/lint.sh` – PHP-Syntax aller Dateien (PHP-WASM).
 - `tests/e2e.sh 8.4` bzw. `8.2` – echtes WordPress (Playground): Testseite mit Mängeln anlegen, prüfen, alles beheben,

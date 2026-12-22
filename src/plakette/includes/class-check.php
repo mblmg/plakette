@@ -42,6 +42,8 @@ abstract class Plakette_Check {
 	 * When a fix or an undo changes one of them, the check is evaluated again at once (Plakette_Auditor::refresh_related()).
 	 */
 	public $watch = array();
+	/** @var string[] Ids of checks to evaluate again after a fix of this one, when no module or setting connects them. */
+	public $related = array();
 	/** @var int Items per request for item fixes. */
 	public $batch = 50;
 

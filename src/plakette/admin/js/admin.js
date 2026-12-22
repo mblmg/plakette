@@ -101,7 +101,10 @@
 	}
 
 	const checks = () => ( S.report && S.report.checks ) || [];
-	const byId = ( id ) => checks().find( ( c ) => c.id === id );
+	const CLEANUP = '::cleanup';
+	/** A second list with its own button inside a check (c.cleanup) behaves like an item check of its own. */
+	const cleanupOf = ( c ) => ( c && c.cleanup ? { ...c.cleanup, id: c.id + CLEANUP, parent: c.id, kind: 'items', undoable: false } : undefined );
+	const byId = ( id ) => ( String( id ).endsWith( CLEANUP ) ? cleanupOf( byId( id.slice( 0, -CLEANUP.length ) ) ) : checks().find( ( c ) => c.id === id ) );
 	const severity = ( c ) => {
 		if ( c.status === 'fail' ) {
 			return c.weight >= 6 ? 'major' : 'minor';
@@ -462,7 +465,12 @@
 	}
 
 	function body( c ) {
-		return bodyInner( c ) + ignoredList( c );
+		return bodyInner( c ) + cleanupForm( c ) + ignoredList( c );
+	}
+
+	function cleanupForm( c ) {
+		const x = cleanupOf( c );
+		return x ? `<div class="plk-cleanup"><h4>${ esc( x.title ) }</h4><p>${ esc( x.intro ) }</p><p class="plk-risk is-hard">${ esc( x.warning ) }</p>${ itemsForm( x, ui.busy ? 'disabled' : '' ) }</div>` : '';
 	}
 
 	function bodyInner( c ) {
@@ -877,7 +885,7 @@
 				const last = i + size >= picked.length;
 				try {
 					// One failing batch (e.g. images that cannot get smaller) must not stop the others.
-					result = await api( '/fix', 'POST', { check: c.id, run, items: picked.slice( i, i + size ), refresh: last } );
+					result = await api( '/fix', 'POST', { check: c.parent || c.id, run, items: picked.slice( i, i + size ), refresh: last } );
 					messages.push( result.message );
 				} catch ( e ) {
 					lastError = e;
@@ -932,19 +940,23 @@
 		if ( ! c ) {
 			return;
 		}
-		ui.busy = id;
+		const host = c.parent || id;
+		const before = byId( host );
+		ui.busy = host;
 		ui.progress = '';
 		render();
 		try {
 			const res = await applyFix( c );
-			const after = byId( id );
-			toast( res.message + stillOpen( c, after ) + alsoText( res.also ), { run: res.run, check: id } );
+			const after = byId( host );
+			toast( res.message + stillOpen( before, after ) + alsoText( res.also ), c.undoable === false ? null : { run: res.run, check: host } );
 			if ( after && after.status === 'pass' ) {
-				ui.opened.delete( id );
-				ui.closed.delete( id );
+				ui.opened.delete( host );
+				ui.closed.delete( host );
 			}
 		} catch ( e ) {
 			toast( e.message, null, true );
+			// The failed attempt may have changed what the check offers (e.g. a message for the hosting provider).
+			setState( await api( '/report', 'GET' ).catch( () => null ) );
 		}
 		ui.busy = null;
 		render();

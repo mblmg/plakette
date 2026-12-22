@@ -1086,7 +1086,7 @@ class Plakette_Check_Sec_Headers extends Plakette_Security_Check {
 	public $problem   = 'Wichtige Sicherheits-Header fehlen';
 	public $explain   = 'Mit jeder Seite schickt der Server unsichtbare Zusatzangaben („Header“) an den Browser. Einige davon schützen deine Besucher: Sie verhindern, dass fremde Seiten deine Website unsichtbar einbetten (Klick-Betrug), dass der Browser Dateien falsch deutet, und dass verraten wird, von welcher Seite jemand kam.';
 	public $fix_label = 'Sicherheits-Header einschalten';
-	public $fix_does  = 'Plakette sendet die fehlenden Header bei jeder Seite deiner Website mit. Fremde Websites können deine Seiten danach nicht mehr einbetten; Einbettungen deiner Beiträge über WordPress (oEmbed) funktionieren weiter. Karten und Videos auf deiner Seite sind nicht betroffen.';
+	public $fix_does  = 'Plakette sendet die fehlenden Header bei jeder Seite deiner Website mit – auf Apache-Servern zusätzlich über eine Regel in der Datei .htaccess, damit sie auch bei Seiten aus einem Cache ankommen. Plakette testet die Regel sofort und nimmt sie zurück, falls dein Server sie nicht verträgt. Fremde Websites können deine Seiten danach nicht mehr einbetten; Einbettungen deiner Beiträge über WordPress (oEmbed) funktionieren weiter. Karten und Videos auf deiner Seite sind nicht betroffen.';
 	public $risk      = 'review';
 
 	/** Origins of iframes on the home page and the sample pages. */
@@ -1156,8 +1156,37 @@ class Plakette_Check_Sec_Headers extends Plakette_Security_Check {
 		}
 		$module = (array) Plakette_Modules::get( 'sec_headers', array() );
 		if ( $module && ! array_diff_key( $missing, $module ) ) {
-			$notes[] = __( 'Plakette sendet diese Header bereits, sie kommen aber nicht an. Wahrscheinlich liefert ein Cache-Plugin oder der Server die Seite aus, bevor WordPress startet. Leere den Cache oder richte die Header dort ein.', 'plakette' );
-			return $this->warn( __( 'Die Sicherheits-Header kommen beim Besucher nicht an.', 'plakette' ), array( 'notes' => $notes, 'kind' => 'none' ) );
+			$cache   = Plakette_Env::cache_plugin();
+			$notes[] = sprintf( __( 'WordPress sendet diese Header bereits, sie kommen aber nicht an: Ein Cache%s liefert die gespeicherte Seite aus, bevor WordPress startet.', 'plakette' ), $cache ? ' (' . $cache . ')' : '' );
+			$detail  = __( 'Die Sicherheits-Header kommen beim Besucher nicht an.', 'plakette' );
+			$rules   = '' !== Plakette_Security::header_rules_style();
+			if ( ! $rules && Plakette_Env::htaccess_writable() && ! get_transient( Plakette_Security::HEADERS_FAILED ) ) {
+				return $this->warn(
+					$detail,
+					array(
+						'notes'     => $notes,
+						'fix_label' => __( 'Header am Cache vorbei senden', 'plakette' ),
+						'fix_does'  => __( 'Trägt die Header zusätzlich in die Datei .htaccess ein. Dann hängt sie der Webserver selbst an jede Seite, auch an Seiten aus dem Cache. Plakette testet die Regel sofort und nimmt sie zurück, falls dein Server sie nicht verträgt.', 'plakette' ),
+					)
+				);
+			}
+			if ( $rules ) {
+				$notes[] = __( 'Die Regel in der .htaccess ist eingetragen. Fehlen die Header trotzdem, liegt noch eine alte Kopie der Seite in einem Cache vor dem Webserver (z. B. beim Hoster oder in einem CDN). Leere ihn und prüfe noch einmal.', 'plakette' );
+			} elseif ( Plakette_Env::htaccess_writable() ) {
+				$notes[] = __( 'Dein Server hat die Regel in der .htaccess nicht angenommen, Plakette hat sie wieder entfernt. Das kann nur dein Hoster einrichten.', 'plakette' );
+			}
+			$lines = array();
+			foreach ( $missing as $name => $value ) {
+				$lines[] = $name . ': ' . $value;
+			}
+			return $this->warn(
+				$detail,
+				array(
+					'notes'  => $notes,
+					'kind'   => 'letter',
+					'letter' => $this->letter( __( 'Bitte senden Sie auf Ebene des Webservers bei allen HTML-Seiten die folgenden HTTP-Header mit, auch bei Seiten aus dem Cache:', 'plakette' ) . "\n\n" . implode( "\n", $lines ) ),
+				)
+			);
 		}
 		if ( 0 !== strpos( home_url(), 'https://' ) ) {
 			$notes[] = __( 'Der Header für erzwungenes HTTPS (Strict-Transport-Security) folgt, sobald deine Website über HTTPS läuft.', 'plakette' );
@@ -1170,7 +1199,18 @@ class Plakette_Check_Sec_Headers extends Plakette_Security_Check {
 		if ( ! $missing ) {
 			return __( 'Alle Header sind schon vorhanden.', 'plakette' );
 		}
-		$list = array_merge( (array) Plakette_Modules::get( 'sec_headers', array() ), $missing );
+		$had  = array_filter( (array) Plakette_Modules::get( 'sec_headers', array() ) );
+		$list = array_merge( $had, $missing );
+		$rule = null;
+		if ( Plakette_Env::htaccess_writable() ) {
+			$rule = Plakette_Security::write_header_rules( $list );
+			if ( is_array( $rule ) ) {
+				$undo[] = $rule; // Before the module: undo runs backwards and needs the old list first.
+			} elseif ( $had && ! array_diff_key( $missing, $had ) ) {
+				Plakette_Auditor::refresh( $this->id ); // Shows the message for the hosting provider instead of the button.
+				return new WP_Error( 'plakette_headers', __( 'Dein Server hat die Regel in der .htaccess nicht angenommen. Plakette hat sie sofort wieder entfernt, deine Website ist unverändert. Beim Prüfpunkt liegt jetzt eine fertige Nachricht an deinen Hoster bereit.', 'plakette' ) );
+			}
+		}
 		Plakette_Log::set_module( 'sec_headers', $list, $undo );
 
 		// The page-cache drop-in reads the same list for pages it serves before WordPress starts.
@@ -1187,6 +1227,9 @@ class Plakette_Check_Sec_Headers extends Plakette_Security_Check {
 		$note = false === @file_put_contents( $file, $json ) // phpcs:ignore WordPress.PHP.NoSilencedErrors,WordPress.WP.AlternativeFunctions
 			? ' ' . __( '(Die Datei für den Seiten-Cache konnte nicht geschrieben werden – zwischengespeicherte Seiten bekommen die Header erst nach dem nächsten Leeren des Caches.)', 'plakette' )
 			: '';
+		if ( is_array( $rule ) ) {
+			$note = ' ' . __( 'Der Webserver hängt sie auch an Seiten aus dem Cache an (Regel in der .htaccess, getestet).', 'plakette' );
+		}
 		return sprintf( __( 'Gesendet werden jetzt: %s.', 'plakette' ), implode( ', ', array_keys( $missing ) ) ) . $note;
 	}
 }
@@ -1304,6 +1347,8 @@ class Plakette_Check_Sec_Auto_Updates extends Plakette_Security_Check {
 	public $fix_does  = 'Schaltet unter Plugins und Design › Themes die automatischen Updates für alle installierten Plugins und Themes ein. Einzelne kannst du dort jederzeit wieder ausnehmen. WordPress schickt dir nach jedem Update eine E-Mail.';
 	public $risk      = 'review';
 
+	public $related   = array( 'security_inactive' );
+
 	/** @return array [ plugins without auto-update (file => name), themes (slug => name) ] */
 	public static function missing() {
 		self::admin_includes();
@@ -1347,13 +1392,27 @@ class Plakette_Check_Sec_Auto_Updates extends Plakette_Security_Check {
 		if ( $themes ) {
 			$notes[] = sprintf( __( 'Themes: %s', 'plakette' ), self::short_list( array_values( $themes ), 8 ) );
 		}
+		$extra  = array( 'notes' => $notes );
+		$unused = Plakette_Check_Sec_Inactive::removable_themes();
+		if ( $unused ) {
+			$extra['cleanup'] = array(
+				'title'     => __( 'Oder: Themes löschen, die du nicht benutzt', 'plakette' ),
+				'intro'     => __( 'Was nicht installiert ist, braucht auch keine Updates. Mit großen Updates bringt WordPress oft ein neues Standard-Theme mit – benutzt du es nicht, kannst du es hier löschen. Dein aktives Theme und sein Eltern-Theme stehen nicht in der Liste.', 'plakette' ),
+				'warning'   => __( 'Gelöschte Themes lassen sich nicht wiederherstellen, nur neu installieren.', 'plakette' ),
+				'fix_label' => __( 'Ausgewählte Themes löschen', 'plakette' ),
+				'items'     => $unused,
+			);
+		}
 		return $this->warn(
 			sprintf( __( '%1$d Plugins und %2$d Themes werden nicht automatisch aktualisiert.', 'plakette' ), count( $plugins ), count( $themes ) ),
-			array( 'notes' => $notes )
+			$extra
 		);
 	}
 
 	public function fix( array $req, array &$undo ) {
+		if ( ! empty( $req['items'] ) ) {
+			return Plakette_Check_Sec_Inactive::remove_themes( (array) $req['items'] ); // Second button: „Ausgewählte Themes löschen“.
+		}
 		list( $plugins, $themes ) = self::missing();
 		if ( $plugins ) {
 			Plakette_Log::set_site_option( 'auto_update_plugins', array_values( array_unique( array_merge( (array) get_site_option( 'auto_update_plugins', array() ), array_keys( $plugins ) ) ) ), $undo );
@@ -1379,6 +1438,61 @@ class Plakette_Check_Sec_Inactive extends Plakette_Security_Check {
 	public $kind      = 'items';
 	public $undoable  = false;
 	public $batch     = 10;
+	public $related   = array( 'security_auto_updates' );
+
+	/** May this user delete themes here, and can WordPress do it without FTP credentials? */
+	private static function can_delete_themes() {
+		return ! is_multisite() && current_user_can( 'delete_themes' ) && wp_is_file_mod_allowed( 'plakette_delete' ) && self::can_write_files( get_theme_root() );
+	}
+
+	/**
+	 * Every theme that is not in use, for the check „automatic updates“. Unlike unused() this includes the default theme
+	 * kept as a reserve – listed, but not preselected.
+	 */
+	public static function removable_themes() {
+		if ( ! self::can_delete_themes() ) {
+			return array();
+		}
+		$used  = array( get_stylesheet() => true, get_template() => true );
+		$keep  = self::keep_themes();
+		$items = array();
+		foreach ( wp_get_themes() as $slug => $theme ) {
+			if ( isset( $used[ $slug ] ) ) {
+				continue;
+			}
+			$sub     = sprintf( __( 'Nicht in Benutzung · Version %s', 'plakette' ), $theme->get( 'Version' ) );
+			$items[] = array(
+				'id'      => 'theme:' . $slug,
+				'label'   => wp_strip_all_tags( $theme->get( 'Name' ) ),
+				'sub'     => isset( $keep[ $slug ] ) ? $sub . ' · ' . __( 'Reserve: Fällt dein Theme einmal aus, kann WordPress auf dieses Standard-Theme wechseln. Deshalb nicht vorausgewählt.', 'plakette' ) : $sub,
+				'checked' => ! isset( $keep[ $slug ] ),
+			);
+		}
+		return $items;
+	}
+
+	/** @return string|WP_Error */
+	public static function remove_themes( array $items ) {
+		$allowed = array_column( self::removable_themes(), 'label', 'id' );
+		$done    = array();
+		$failed  = array();
+		foreach ( $items as $item ) {
+			$id = is_array( $item ) && isset( $item['id'] ) ? (string) $item['id'] : '';
+			if ( ! isset( $allowed[ $id ] ) ) {
+				continue; // Only what may be deleted right now.
+			}
+			if ( true === delete_theme( substr( $id, 6 ) ) ) {
+				$done[] = $allowed[ $id ];
+			} else {
+				$failed[] = sprintf( __( 'Theme %s konnte nicht gelöscht werden.', 'plakette' ), $allowed[ $id ] );
+			}
+		}
+		wp_clean_themes_cache(); // Otherwise the re-check in this request still sees the deleted themes.
+		if ( ! $done ) {
+			return new WP_Error( 'plakette_delete', $failed ? implode( ' ', $failed ) : __( 'Keines der ausgewählten Themes lässt sich hier löschen.', 'plakette' ) );
+		}
+		return sprintf( _n( 'Theme gelöscht: %s.', 'Themes gelöscht: %s.', count( $done ), 'plakette' ), implode( ', ', $done ) ) . ( $failed ? ' ' . implode( ' ', $failed ) : '' );
+	}
 
 	/** Default themes from old to new. */
 	const DEFAULT_THEMES = array( 'twentyten', 'twentyeleven', 'twentytwelve', 'twentythirteen', 'twentyfourteen', 'twentyfifteen', 'twentysixteen', 'twentyseventeen', 'twentynineteen', 'twentytwenty', 'twentytwentyone', 'twentytwentytwo', 'twentytwentythree', 'twentytwentyfour', 'twentytwentyfive', 'twentytwentysix', 'twentytwentyseven' );
@@ -1503,6 +1617,7 @@ class Plakette_Check_Sec_Inactive extends Plakette_Security_Check {
 				$failed[] = sprintf( __( 'Theme %s konnte nicht gelöscht werden.', 'plakette' ), $allowed[ 'theme:' . $slug ] );
 			}
 		}
+		wp_clean_themes_cache(); // Otherwise the re-check in this request still sees the deleted themes.
 		if ( ! $done ) {
 			return new WP_Error( 'plakette_delete', implode( ' ', $failed ) );
 		}

@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.11.0] - 2026-12-22
+
+### Neu
+- **Ungenutzte Themes direkt im Prüfpunkt „Automatische Updates“ löschen.** Unter dem Knopf für die Updates stehen jetzt alle Themes,
+  die du nicht benutzt, zum Auswählen und Löschen. Auch das Standard-Theme, das WordPress als Reserve dient, ist dabei. Es ist nicht
+  vorausgewählt. Das aktive Theme und sein Eltern-Theme stehen nicht in der Liste.
+
+### Behoben
+- **Sicherheits-Header kommen jetzt auch bei Seiten aus dem Cache an.** Cache-Plugins wie WP-Optimize liefern die Seite aus, bevor
+  WordPress startet. Die Header von Plakette fehlten dann, und der Knopf half nicht. Jetzt trägt Plakette sie zusätzlich in die
+  .htaccess ein (Apache), testet die Regel sofort und nimmt sie zurück, falls der Server sie nicht verträgt. Header, die schon jemand
+  anderes sendet, bleiben unverändert. Wo das nicht geht, liegt eine fertige Nachricht an den Hoster bereit.
+- Nach dem Löschen von Themes zählte die neue Prüfung die gelöschten noch mit.
+
 ## [1.10.1] - 2026-12-22
 
 ### Behoben

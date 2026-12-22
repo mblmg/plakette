@@ -236,7 +236,8 @@ class Plakette_Auditor {
 				}
 			}
 		}
-		$ids = array_values( array_unique( $ids ) );
+		$main = '' !== $id ? self::get( $id ) : null;
+		$ids  = array_values( array_unique( array_merge( $ids, $main ? $main->related : array() ) ) );
 		if ( ! $ids ) {
 			return array( $report, array() );
 		}

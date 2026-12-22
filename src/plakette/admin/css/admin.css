@@ -700,6 +700,14 @@
 	margin-top: 16px;
 	max-width: 52em;
 }
+.plk-cleanup {
+	margin-top: 22px;
+	padding-top: 16px;
+	border-top: 1px solid var(--rule);
+	max-width: 52em;
+}
+.plk-cleanup h4 { margin: 0 0 6px; font-size: 16px; }
+.plk-cleanup > p { margin: 0 0 6px; }
 .plk-items-field {
 	font-weight: 700;
 	font-size: 14px;
