@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.11.1] - 2026-12-22
+
+### Behoben
+- **Hintergrundbilder zählen jetzt mit.** Manche Elemente (z. B. „Image With Zoom“ in Breakdance) laden das Original zusätzlich als
+  Hintergrund, auch am Handy. Plakette hat das übersehen und meldete „wird nicht ausgeliefert“. Jetzt steht es beim Prüfpunkt „Bilder
+  sind nicht unnötig groß“. Erfasst sind Hintergründe, die direkt am Element stehen, nicht solche aus CSS-Dateien.
+- **Veraltete Bildadressen werden erkannt.** Wurde ein Bild in der Mediathek umgewandelt (PNG → JPG) und zeigt die Seite noch die alte
+  Datei, nennt Plakette jetzt das richtige Bild statt „nicht aus der Mediathek“.
+- **Bildgröße am Handy genauer geschätzt.** Bei Bildern mit automatischer Größe rechnet Plakette den Seitenrand ab. Das vermeidet
+  falschen Alarm. Der Wert ist als Schätzung gekennzeichnet.
+- Dateiname und Größe in den Hinweisen gehören jetzt zur selben Datei.
+
 ## [1.11.0] - 2026-12-22
 
 ### Neu

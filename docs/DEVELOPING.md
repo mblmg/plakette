@@ -96,6 +96,12 @@ Kommt kein beanstandetes Bild schwerer als 500 KB an, ist `speed_images` ein Hin
 Bleibt ein JPEG nach dem Verkleinern über 350 KB und liefert niemand eine WebP-Kopie aus (`served_modern()`), ersetzt der Fix es
 gleich durch WebP. Test: `wp eval-file tests/image-screen.php`.
 
+**Was Besucher laden (`Plakette_Image_Delivery::images()`):** `<img>`/`<picture>` und Inline-Hintergründe (`via` = `css`, eine Größe für alle
+Bildschirme, eigener Download; schließende Klammer darf fehlen). Hintergründe aus Stylesheets fehlen noch. `speed_webp` lässt `css` aus,
+weil `<picture>` dort nicht hilft. `pick()` entspricht Chromium (kleinste Fassung ≥ Bedarf, an 459 Fällen gemessen, kein geometrisches
+Mittel); `sizes="auto"` ist geschätzt (Bildschirm minus `AUTO_MARGIN`). `converted_id()` findet das Mediathek-Bild zu einer veralteten
+Adresse (andere Endung) – nie wie den Anhang selbst behandeln. Test: `wp eval-file tests/image-delivery.php`.
+
 **Bildauflösung (`Plakette_Image_Limit`, `modules/images.php`):** Der Nutzer legt fest, wie groß Bilder sein dürfen (Einstellung
 `performance.image_max`: `1920` Standard, `2560`, `3840`, `none`). Die Auswahl mit Empfehlungen je Art der Website steht im Prüfpunkt
 `speed_images` (Ergebnis-Extra `choice`, admin.js › `choiceForm()`, für andere Prüfungen wiederverwendbar) und in den Einstellungen.

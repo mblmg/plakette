@@ -243,7 +243,9 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		$covered   = 0;
 		$who       = array();
 		$seen      = array();
-		$add_rows  = function ( array $rows, $page ) use ( &$delivered, &$heavy, &$who, &$seen ) {
+		$stale     = array(); // attachment id => true: a page shows an old file of it (before a conversion)
+		$as_img    = array(); // attachment ids shown as a normal image
+		$add_rows  = function ( array $rows, $page ) use ( &$delivered, &$heavy, &$who, &$seen, &$stale, &$as_img ) {
 			foreach ( Plakette_Image_Delivery::raster( $rows ) as $row ) {
 				$k = $row['fallback'] . '|' . $row['via'];
 				if ( isset( $seen[ $k ] ) ) {
@@ -254,6 +256,14 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 				$bytes       = max( array_map( fn( $vp ) => (int) $row[ $vp ]['bytes'], self::viewports( $row ) ) );
 				if ( $row['attachment'] ) {
 					$delivered[ $row['attachment'] ] = max( $delivered[ $row['attachment'] ] ?? 0, $bytes );
+					if ( 'css' !== $row['via'] ) {
+						$as_img[ $row['attachment'] ] = true;
+					}
+				} else {
+					$row['converted'] = Plakette_Image_Delivery::converted_id( $row['fallback'] );
+					if ( $row['converted'] ) {
+						$stale[ $row['converted'] ] = true;
+					}
 				}
 				if ( $bytes > self::max_delivered() ) {
 					$heavy[] = $row;
@@ -338,6 +348,10 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 				$unused_bytes += $bytes;
 				continue;
 			}
+			// The pages show an old file of this image: shrinking the one in the library changes nothing there (see the hints).
+			if ( ! isset( $delivered[ $id ] ) && isset( $stale[ $id ] ) ) {
+				continue;
+			}
 			$copy = Plakette_Image_Delivery::modern_copy_bytes( $file );
 			if ( ! isset( $delivered[ $id ] ) && $copy && $copy <= self::max_bytes() ) {
 				++$covered;
@@ -351,6 +365,9 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			// the chosen resolution (the fix would not go below it anyway) and only a little above the limit. Smaller only with
 			// visible loss – no defect (paradise-hair.de: 1280 × 1280 photo, WebP 304 KB, re-encoded at 80 % still 295 KB).
 			if ( self::screen_sized( $file, $w, $h, $delivered[ $id ] ?? 0 ) ) {
+				if ( self::background_of( $heavy, $id ) ) {
+					continue; // Shrinking does not help, but a phone need not load it in full size: see the hints.
+				}
 				++$fine;
 				$fine_list[] = sprintf( '%s (%s)', wp_basename( $file ), self::size( $delivered[ $id ] ?? $bytes ) );
 				continue;
@@ -358,6 +375,9 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			$sub     = isset( $delivered[ $id ] )
 				? sprintf( __( '%1$s, %2$d × %3$d px – Besucher laden %4$s', 'plakette' ), self::size( $bytes ), $w, $h, self::size( $delivered[ $id ] ) )
 				: sprintf( '%s, %d × %d px', self::size( $bytes ), $w, $h );
+			if ( self::background_of( $heavy, $id ) ) {
+				$sub .= ' · ' . __( 'das Original wird als Hintergrundbild geladen, auch am Handy', 'plakette' );
+			}
 			$note = self::copy_note( $file, $bytes, $delivered[ $id ] ?? 0 );
 			if ( '' !== $note ) {
 				$sub .= ' · ' . $note;
@@ -374,11 +394,45 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			);
 		}
 		// Heavy deliveries the button cannot help with: hints, each can be ignored, too.
-		$hints = array();
+		$hints  = array();
+		$listed = array_flip( array_column( $items, 'id' ) );
 		foreach ( $heavy as $row ) {
+			$att = (int) $row['attachment'];
+			if ( 'css' === $row['via'] && ( $att || empty( $row['converted'] ) ) ) {
+				if ( isset( $listed[ 'att:' . $att ] ) || isset( $ignored[ 'att:' . $att ] ) ) {
+					continue; // already in the list, with the same remark
+				}
+				$original = $att && self::gets_original( array( $row ), $att, (string) get_attached_file( $att ) );
+				$hints[]  = array(
+					'id'    => 'url:' . md5( 'css|' . $row['fallback'] ),
+					'label' => rawurldecode( wp_basename( (string) wp_parse_url( $row['fallback'], PHP_URL_PATH ) ) ),
+					'text'  => sprintf(
+						$original
+							/* translators: 1: file and size, 2: page, 3: " – zusätzlich zum normalen Bild" or "" */
+							? __( '%1$s auf %2$s: Das Original wird als Hintergrund geladen, auch am Handy%3$s. Für Hintergründe wählt der Browser keine kleinere Fassung aus. Nimm im Page Builder ein kleineres Bild oder ein Element ohne Hintergrundbild.', 'plakette' )
+							/* translators: 1: file and size, 2: page, 3: " – zusätzlich zum normalen Bild" or "" */
+							: __( '%1$s auf %2$s: Das Bild wird als Hintergrund geladen, auch am Handy%3$s. Für Hintergründe wählt der Browser keine kleinere Fassung aus. Nimm im Page Builder ein kleineres Bild oder ein Element ohne Hintergrundbild.', 'plakette' ),
+						self::delivered_names( $row ),
+						self::page_path( $row ),
+						isset( $as_img[ $att ] ) ? ' ' . __( 'und zusätzlich zum normalen Bild', 'plakette' ) : ''
+					),
+				);
+				continue;
+			}
 			$hint = array( 'id' => 'url:' . md5( $row['fallback'] ), 'label' => rawurldecode( wp_basename( (string) wp_parse_url( $row['fallback'], PHP_URL_PATH ) ) ) );
-			if ( ! $row['attachment'] ) {
-				$hints[] = $hint + array( 'text' => Plakette_Image_Delivery::describe( $row ) . ' ' . __( '(nicht aus der Mediathek – im Theme/Page Builder verkleinern)', 'plakette' ) );
+			if ( ! empty( $row['converted'] ) ) {
+				$hints[] = $hint + array(
+					'text' => sprintf(
+						/* translators: 1: file and size, 2: page, 3: file name in the library, 4: attachment id */
+						__( '%1$s auf %2$s: Die Seite verweist auf eine veraltete Fassung. In der Mediathek liegt das Bild als %3$s (Nr. %4$d). Wähle es im Page Builder neu aus.', 'plakette' ),
+						self::delivered_names( $row ),
+						self::page_path( $row ),
+						wp_basename( (string) get_attached_file( $row['converted'] ) ),
+						$row['converted']
+					),
+				);
+			} elseif ( ! $row['attachment'] ) {
+				$hints[] = $hint + array( 'text' => self::delivered_names( $row ) . ' ' . __( '(nicht aus der Mediathek – im Theme/Page Builder verkleinern)', 'plakette' ) );
 			} elseif ( isset( $big[ $row['attachment'] ] ) && ! isset( $ignored[ 'att:' . $row['attachment'] ] ) && ! self::gets_original( array( $row ), $row['attachment'], $big[ $row['attachment'] ][0] ) ) {
 				$hints[] = $hint + array( 'text' => sprintf( __( '%1$s – eine von WordPress erzeugte Bildgröße, nicht das Original. Prüfe, ob das Bild auf der Seite kleiner angezeigt werden kann.', 'plakette' ), self::delivered_names( $row ) ) );
 			}
@@ -638,6 +692,18 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		return $out;
 	}
 
+	/** Is the file of attachment $id itself loaded as a (heavy) CSS background? */
+	private static function background_of( array $heavy, $id ) {
+		$css = array_filter( $heavy, fn( $r ) => 'css' === $r['via'] && (int) $r['attachment'] === (int) $id );
+		return $css && self::gets_original( $css, $id, (string) get_attached_file( $id ) );
+	}
+
+	/** "/leistungen/" – where a row was found. */
+	private static function page_path( array $row ) {
+		$path = (string) wp_parse_url( (string) $row['page'], PHP_URL_PATH );
+		return '' === $path || '/' === $path ? __( 'der Startseite', 'plakette' ) : rawurldecode( $path );
+	}
+
 	/** "bild-1536x1231.jpg.webp – 296 KB am Handy" for a heavy library image (the file really loaded). */
 	private static function delivered_names( array $row ) {
 		$name = fn( $u ) => rawurldecode( wp_basename( (string) wp_parse_url( $u, PHP_URL_PATH ) ) );
@@ -649,7 +715,8 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		}
 		$parts = array();
 		if ( $m['bytes'] > self::max_delivered() ) {
-			$parts[] = sprintf( __( '%1$s am Handy (%2$s)', 'plakette' ), $name( $m['url'] ), self::size( $m['bytes'] ) );
+			// Only the mobile pick counts for sizes="auto", and its width is estimated (slot()).
+			$parts[] = sprintf( 1 === count( $vps ) ? __( '%1$s am Handy (%2$s, geschätzt)', 'plakette' ) : __( '%1$s am Handy (%2$s)', 'plakette' ), $name( $m['url'] ), self::size( $m['bytes'] ) );
 		}
 		if ( in_array( 'desktop', $vps, true ) && $d['bytes'] > self::max_delivered() ) {
 			$parts[] = sprintf( __( '%1$s am Desktop (%2$s)', 'plakette' ), $name( $d['url'] ), self::size( $d['bytes'] ) );
@@ -830,6 +897,7 @@ class Plakette_Check_Webp extends Plakette_Speed_Check {
 		$formats = Plakette_Modern_Images::formats();
 		$which   = $formats['avif'] ? 'AVIF + WebP' : 'WebP';
 		$imgs    = $ctx->home_ok() ? Plakette_Image_Delivery::raster( Plakette_Image_Delivery::for_context( $ctx ) ) : array();
+		$imgs    = array_values( array_filter( $imgs, fn( $r ) => 'css' !== $r['via'] ) ); // <picture> cannot help backgrounds
 		$foreign = Plakette_Image_Delivery::foreign();
 		$legacy  = array_values( array_filter( $imgs, fn( $r ) => ! $r['modern'] ) );
 

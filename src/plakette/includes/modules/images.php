@@ -699,7 +699,13 @@ class Plakette_Image_Delivery {
 		return (float) $vw;
 	}
 
-	/** Evaluates a sizes attribute for a viewport width. */
+	/** Page margin assumed for sizes="auto" (CSS px, both sides): 16 px each is the usual minimum on phones. */
+	const AUTO_MARGIN = 32;
+
+	/**
+	 * Evaluates a sizes attribute for a viewport width. "auto" means the width the image really has on the page, which
+	 * only a browser knows: estimated as the screen minus the usual margin.
+	 */
 	public static function slot( $sizes, $vw, $attr_width ) {
 		$sizes = trim( (string) $sizes );
 		if ( '' === $sizes ) {
@@ -709,7 +715,7 @@ class Plakette_Image_Delivery {
 			$entry = trim( $entry );
 			if ( 'auto' === strtolower( $entry ) ) {
 				if ( $attr_width > 0 ) {
-					return min( (float) $attr_width, (float) $vw );
+					return min( (float) $attr_width, max( 1.0, (float) $vw - self::AUTO_MARGIN ) );
 				}
 				continue;
 			}
@@ -758,16 +764,15 @@ class Plakette_Image_Delivery {
 	}
 
 	/**
-	 * All images of a page with their candidate sets (no network).
+	 * All images of a page with their candidate sets (no network): <picture>/<img>, then inline CSS backgrounds
+	 * (via 'css'). Backgrounds from stylesheets are not covered.
 	 *
 	 * @return array list of [ fallback, fallback_set, sizes, width, set (delivered candidates), via, marker ]
 	 */
 	public static function images( $html, $base ) {
 		$html = preg_replace( '#<(noscript|script|template|style|textarea)\b.*?</\1>|<!--.*?-->#is', '', (string) $html );
 		$out  = array();
-		if ( ! preg_match_all( '#<picture\b.*?</picture>|<img\b[^>]*>#is', (string) $html, $mm ) ) {
-			return $out;
-		}
+		preg_match_all( '#<picture\b.*?</picture>|<img\b[^>]*>#is', (string) $html, $mm );
 		foreach ( $mm[0] as $chunk ) {
 			$picture = 0 === stripos( $chunk, '<picture' );
 			if ( ! preg_match( '#<img\b[^>]*>#i', $chunk, $im ) ) {
@@ -845,7 +850,49 @@ class Plakette_Image_Delivery {
 				'marker'       => $marker,
 			);
 		}
+		foreach ( self::backgrounds( (string) $html ) as $css ) {
+			$url = self::absolute( $css, $base );
+			if ( '' === $url ) {
+				continue;
+			}
+			// A download of its own, in one size for every screen – even when the same file is also an <img>.
+			$set   = array( array( 'url' => $url, 'w' => null, 'x' => 1.0 ) );
+			$out[] = array(
+				'fallback'     => $url,
+				'fallback_set' => $set,
+				'sizes'        => '',
+				'img_sizes'    => '',
+				'width'        => 0,
+				'set'          => $set,
+				'via'          => 'css',
+				'marker'       => '',
+			);
+		}
 		return $out;
+	}
+
+	/** Addresses of inline backgrounds: style="background(-image): url(…)", several layers included. @return string[] */
+	private static function backgrounds( $html ) {
+		$out = array();
+		if ( ! preg_match_all( '#<[a-z](?:[^>"\']|"[^"]*"|\'[^\']*\')*+>#i', $html, $tags ) ) {
+			return $out;
+		}
+		foreach ( $tags[0] as $tag ) {
+			if ( false === stripos( $tag, 'url(' ) || false === stripos( $tag, 'background' ) ) {
+				continue;
+			}
+			// attr() decodes entities (&quot;, &#039;). Embedded images are no download and may contain semicolons.
+			$style = preg_replace( '#url\(\s*(?:"data:[^"]*"|\'data:[^\']*\'|data:[^)]*)\s*\)?#i', 'none', Plakette_Html::attr( $tag, 'style' ) );
+			if ( preg_match( '#(?:^|;)\s*display\s*:\s*none#i', $style ) || ! preg_match_all( '#(?:^|;)\s*background(?:-image)?\s*:([^;]*)#i', $style, $m ) ) {
+				continue;
+			}
+			// The last declaration wins. The closing bracket may be missing (Breakdance ImageWithZoom) – browsers load it anyway.
+			preg_match_all( '#url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)"\'\s]+))#i', end( $m[1] ), $u, PREG_SET_ORDER );
+			foreach ( $u as $x ) {
+				$out[] = end( $x );
+			}
+		}
+		return array_values( array_unique( $out ) );
 	}
 
 	/* ------------------------------------------------------------------ network */
@@ -993,6 +1040,36 @@ class Plakette_Image_Delivery {
 			$id = attachment_url_to_postid( preg_replace( '/(-\d+x\d+)?(\.\w+)$/', '-scaled$2', $clean, 1 ) );
 		}
 		return $cache[ $url ] = (int) $id;
+	}
+
+	/**
+	 * Library image an outdated address stands for: the file was converted (bild.png → bild.jpg in the library), but a page
+	 * still shows the old one. Not the attachment of this file – changing it does not change what visitors load.
+	 *
+	 * @return int Attachment id, 0 if there is none or more than one.
+	 */
+	public static function converted_id( $url ) {
+		global $wpdb;
+		static $cache = array();
+		if ( isset( $cache[ $url ] ) ) {
+			return $cache[ $url ];
+		}
+		$up   = wp_get_upload_dir();
+		$bare = fn( $u ) => preg_replace( '#^https?:#i', '', (string) $u );
+		$path = rawurldecode( $bare( strtok( (string) $url, '?#' ) ) );
+		$root = trailingslashit( $bare( $up['baseurl'] ) );
+		if ( ! str_starts_with( $path, $root ) || ! preg_match( '#^(.+)\.(?:jpe?g|png|webp|avif)$#i', substr( $path, strlen( $root ) ), $m ) ) {
+			return $cache[ $url ] = 0;
+		}
+		$files = array();
+		foreach ( array_unique( array( $m[1], preg_replace( '/(-\d+x\d+|-scaled)$/', '', $m[1] ) ) ) as $stem ) {
+			foreach ( array( 'jpg', 'jpeg', 'png', 'webp', 'avif' ) as $ext ) {
+				$files[] = $stem . '.' . $ext;
+				$files[] = $stem . '-scaled.' . $ext;
+			}
+		}
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_wp_attached_file' AND meta_value IN (" . implode( ',', array_fill( 0, count( $files ), '%s' ) ) . ') LIMIT 2', $files ) ); // phpcs:ignore WordPress.DB
+		return $cache[ $url ] = 1 === count( $ids ) ? (int) $ids[0] : 0;
 	}
 
 	/** Analysis of home + sample pages, once per audit. Also stored for the HTML transform. */
@@ -1149,9 +1226,10 @@ class Plakette_Image_Delivery {
 
 	/** One line for notes: "bild.jpg – JPEG, 120 KB am Handy, 310 KB am Desktop". */
 	public static function describe( array $row ) {
-		$name = wp_basename( (string) wp_parse_url( $row['fallback'], PHP_URL_PATH ) );
 		$m    = $row['mobile'];
 		$d    = $row['desktop'];
+		// One file for all screens: name the one that is loaded – the size belongs to it, not to the original.
+		$name = rawurldecode( wp_basename( (string) wp_parse_url( $m['url'] === $d['url'] ? $d['url'] : $row['fallback'], PHP_URL_PATH ) ) );
 		$kb   = fn( $b ) => $b ? size_format( $b, $b >= MB_IN_BYTES ? 1 : 0 ) : '?';
 		if ( $m['url'] === $d['url'] ) {
 			return sprintf( '%s – %s, %s', $name, self::label( $d['format'] ), $kb( $d['bytes'] ) );
