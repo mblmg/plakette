@@ -6,7 +6,12 @@ Stand: Version 1.13.0, 2026-12-22
 
 ## Geplant
 
-Zurzeit ist nichts geplant.
+### PHP 8.3 als Mindestversion (ab 1. Januar 2027)
+PHP 8.2 bekommt nur noch bis zum 31.12.2026 Sicherheitsupdates. Plakette unterstützt keine Versionen ohne Sicherheitsupdates
+(Entscheidung vom 22.12.2026).
+- `Requires PHP` in `plakette.php` und `readme.txt`, `requires_php` in `class-updater.php` (zwei Stellen), README, `docs/DEVELOPING.md`, `CLAUDE.md`
+- Tests und GitHub-Action: 8.3 und die neueste von WordPress unterstützte Version statt 8.2 und 8.4
+- Websites mit PHP 8.2 behalten ihre letzte Plakette-Version und bekommen keine Updates mehr
 
 ## Zuletzt erledigt
 
