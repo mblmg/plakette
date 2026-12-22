@@ -6,7 +6,9 @@ Stand: Version 1.13.0, 2026-12-22
 
 ## Geplant
 
-### PHP 8.3 als Mindestversion (ab 1. Januar 2027)
+### PHP 8.3 als Mindestversion (mit dem nächsten Update)
+Wird beim nächsten Plugin-Update miterledigt. Dafür allein erscheint keine neue Version.
+
 PHP 8.2 bekommt nur noch bis zum 31.12.2026 Sicherheitsupdates. Plakette unterstützt keine Versionen ohne Sicherheitsupdates
 (Entscheidung vom 22.12.2026).
 - `Requires PHP` in `plakette.php` und `readme.txt`, `requires_php` in `class-updater.php` (zwei Stellen), README, `docs/DEVELOPING.md`, `CLAUDE.md`
