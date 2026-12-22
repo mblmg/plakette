@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.13.0] - 2026-12-22
+
+### Neu
+- **Große Hintergrundbilder aus CSS-Dateien werden erkannt.** „Ladezeit messen“ schaut jetzt auf der Startseite und bis zu vier weiteren
+  Seiten nach, welche Hintergrundbilder ein Browser in Handybreite wirklich lädt. Zu schwere stehen danach beim Prüfpunkt „Bilder sind
+  nicht unnötig groß“. Bilder, die nur im CSS stehen, aber am Handy nicht geladen werden, lösen keinen Alarm aus.
+- Ohne Messung, oder wenn sich die Bilder im CSS seitdem geändert haben, weist Plakette nur darauf hin. Das zählt nicht als Mangel.
+
 ## [1.12.0] - 2026-12-22
 
 ### Neu

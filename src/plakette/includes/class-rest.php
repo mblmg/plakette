@@ -114,6 +114,7 @@ class Plakette_Rest {
 			'updater'  => Plakette_Updater::state(),
 			'probe'    => get_option( 'plakette_privacy_probe', null ),
 			'probeSetup' => self::probe_setup(),
+			'measurePages' => Plakette_Css_Images::pages(),
 			'stats'    => class_exists( 'Plakette_Stats' ) ? Plakette_Stats::summary() : null,
 		);
 	}
@@ -331,6 +332,10 @@ class Plakette_Rest {
 			);
 		}
 		update_option( 'plakette_measure', $data, false );
+		if ( ! empty( $p['cssImages'] ) && is_array( $p['cssImages'] ) ) {
+			Plakette_Css_Images::save( $p['cssImages'] );
+			Plakette_Auditor::refresh( 'speed_images' );
+		}
 		return rest_ensure_response( self::state( Plakette_Auditor::refresh( 'speed_lcp' ) ) );
 	}
 

@@ -97,10 +97,17 @@ Bleibt ein JPEG nach dem Verkleinern über 350 KB und liefert niemand eine WebP-
 gleich durch WebP. Test: `wp eval-file tests/image-screen.php`.
 
 **Was Besucher laden (`Plakette_Image_Delivery::images()`):** `<img>`/`<picture>` und Inline-Hintergründe (`via` = `css`, eine Größe für alle
-Bildschirme, eigener Download; schließende Klammer darf fehlen). Hintergründe aus Stylesheets fehlen noch (geplant, siehe `ROADMAP.md`). `speed_webp` lässt `css` aus,
+Bildschirme, eigener Download; schließende Klammer darf fehlen). Hintergründe aus Stylesheets: nächster Absatz. `speed_webp` lässt `css` aus,
 weil `<picture>` dort nicht hilft. `pick()` entspricht Chromium (kleinste Fassung ≥ Bedarf, an 459 Fällen gemessen, kein geometrisches
 Mittel); `sizes="auto"` ist geschätzt (Bildschirm minus `AUTO_MARGIN`). `converted_id()` findet das Mediathek-Bild zu einer veralteten
 Adresse (andere Endung) – nie wie den Anhang selbst behandeln. Test: `wp eval-file tests/image-delivery.php`.
+
+**Hintergründe aus Stylesheets (`Plakette_Css_Images`, `modules/css-images.php`):** Ob ein Bild aus dem CSS geladen wird, weiß nur der Browser.
+`admin.js › cssImages()` (Teil von „Ladezeit messen“, nach der LCP-Messung) öffnet Startseite + Stichprobe in Handybreite, scrollt durch und
+meldet Einträge mit `initiatorType` = `css`. Gespeichert werden Adressen, keine Größen – gemessen wird bei jeder Prüfung mit `probe()`.
+Das CSS (nur eigene Dateien, `<style>`, `@import`) liest der Server nur, um veraltete Messungen zu erkennen (Bild nicht mehr im CSS → Befund
+weg; andere Bilder im CSS → Hinweis „neu messen“). Aus dem CSS allein **nie** einen Mangel machen. Tests: `wp eval-file tests/css-images.php`
+und mit Browser `tests/css-images.mjs` (Vergleich mit dem, was Chromium lädt).
 
 **Bildauflösung (`Plakette_Image_Limit`, `modules/images.php`):** Der Nutzer legt fest, wie groß Bilder sein dürfen (Einstellung
 `performance.image_max`: `1920` Standard, `2560`, `3840`, `none`). Die Auswahl mit Empfehlungen je Art der Website steht im Prüfpunkt
@@ -181,6 +188,9 @@ fehlen“) prüft, dass es sie gibt und dass sie wirken – der Test muss „kei
 - `tools/lint.sh` – PHP-Syntax aller Dateien (PHP-WASM).
 - `tests/e2e.sh 8.4` bzw. `8.2` – echtes WordPress (Playground): Testseite mit Mängeln anlegen, prüfen, alles beheben,
   prüfen, alles rückgängig machen, vergleichen. Ergebnisse in `tests/out/`.
+  Bekannt und unregelmäßig (seit 30.11.2026, beide PHP-Versionen): Nach dem Rückgängigmachen sind `advanced-cache.php` und die
+  Ordner-Schutzdateien manchmal noch zu sehen (Abweichung bei `security_directory_listing` und `speed_page_cache`). Auf einem echten
+  Dateisystem nicht nachstellbar, vermutlich die getrennten Playground-Worker. Bei genau diesem Paar: Lauf wiederholen.
 
 ## Dateien und Modul-Schlüssel
 | Datei | Prüfungen | Module (`Plakette_Modules`) |

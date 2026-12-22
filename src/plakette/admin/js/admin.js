@@ -93,7 +93,7 @@
 	}
 
 	function setState( next ) {
-		[ 'report', 'measure', 'psi', 'log', 'history', 'psiKey', 'areas', 'settings', 'updater', 'probe', 'probeSetup', 'stats' ].forEach( ( k ) => {
+		[ 'report', 'measure', 'psi', 'log', 'history', 'psiKey', 'areas', 'settings', 'updater', 'probe', 'probeSetup', 'measurePages', 'stats' ].forEach( ( k ) => {
 			if ( next && k in next ) {
 				S[ k ] = next[ k ];
 			}
@@ -1122,7 +1122,7 @@
 					setTimeout( () => {
 						clearTimeout( timer );
 						try {
-							resolve( collect( frame.contentWindow ) );
+							resolve( collect( frame.contentWindow ) ); // before any scrolling: LCP ends with it
 						} catch ( e ) {
 							reject( new Error( 'Die Seite ließ sich nicht auswerten: ' + e.message ) );
 						}
@@ -1131,6 +1131,7 @@
 				frame.src = url;
 			} );
 			data.url = C.home;
+			data.cssImages = await cssImages( frame );
 			setState( await api( '/measure', 'POST', data ) );
 			toast( 'Messung abgeschlossen.' );
 		} catch ( e ) {
@@ -1139,6 +1140,67 @@
 		ui.busy = null;
 		ui.measuring = false;
 		render();
+	}
+
+	/**
+	 * Images the browser loads because of a CSS rule, on the home page (already open in the frame) and the sample pages.
+	 * A page that cannot be read is left out – it then counts as not measured.
+	 */
+	async function cssImages( frame ) {
+		const pages = S.measurePages || [ C.home ];
+		const out = [];
+		for ( let i = 0; i < pages.length; i++ ) {
+			const page = pages[ i ];
+			const cap = app.querySelector( '.plk-phone figcaption' );
+			if ( cap ) {
+				cap.textContent = `Bilder werden geprüft: Seite ${ i + 1 } von ${ pages.length } …`;
+			}
+			try {
+				if ( page !== C.home ) {
+					await new Promise( ( resolve, reject ) => {
+						const timer = setTimeout( () => reject( new Error( 'timeout' ) ), 20000 );
+						frame.addEventListener( 'load', () => {
+							clearTimeout( timer );
+							resolve();
+						}, { once: true } );
+						frame.src = page + ( page.indexOf( '?' ) === -1 ? '?' : '&' ) + 'plakette_measure=' + Date.now();
+					} );
+					await sleep( 800 );
+				}
+				const w = frame.contentWindow;
+				// Lazy backgrounds load when they come into view.
+				const height = () => w.document.documentElement.scrollHeight;
+				for ( let y = 0, n = 0; y < height() && n < 40; y += 700, n++ ) {
+					w.scrollTo( { top: y, behavior: 'instant' } );
+					await sleep( 100 );
+				}
+				await sleep( 700 );
+				out.push( { page, images: [ ...cssLoaded( w ) ].slice( 0, 60 ) } );
+			} catch ( e ) {}
+		}
+		return out;
+	}
+
+	function cssLoaded( w ) {
+		const found = new Set();
+		const add = ( url ) => {
+			if ( /^https?:/i.test( url ) && ! /\.(svg|gif|woff2?|ttf|otf|eot|css|cur|ico)([?#]|$)/i.test( url ) ) {
+				found.add( url.split( '#' )[ 0 ] );
+			}
+		};
+		const log = w.performance.getEntriesByType( 'resource' );
+		log.filter( ( r ) => r.initiatorType === 'css' ).forEach( ( r ) => add( r.name ) );
+		if ( log.length >= 250 ) {
+			// The browser stops its log at 250 entries: also look at the backgrounds of all visible elements.
+			w.document.querySelectorAll( 'body, body *' ).forEach( ( el ) => {
+				if ( el.getClientRects().length ) {
+					[ null, '::before', '::after' ].forEach( ( part ) => {
+						( w.getComputedStyle( el, part ).backgroundImage.match( /url\("[^"]+"/g ) || [] ).forEach( ( u ) => add( u.slice( 5, -1 ) ) );
+					} );
+				}
+			} );
+		}
+		return found;
 	}
 
 	function collect( w ) {

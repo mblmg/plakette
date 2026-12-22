@@ -626,7 +626,7 @@ class Plakette_Image_Delivery {
 
 	/* ------------------------------------------------------------------ parsing */
 
-	private static function absolute( $url, $base ) {
+	public static function absolute( $url, $base ) {
 		$url = trim( html_entity_decode( (string) $url, ENT_QUOTES, 'UTF-8' ) );
 		if ( '' === $url || str_starts_with( $url, 'data:' ) ) {
 			return '';
@@ -765,7 +765,7 @@ class Plakette_Image_Delivery {
 
 	/**
 	 * All images of a page with their candidate sets (no network): <picture>/<img>, then inline CSS backgrounds
-	 * (via 'css'). Backgrounds from stylesheets are not covered.
+	 * (via 'css'). Backgrounds from stylesheets: Plakette_Css_Images.
 	 *
 	 * @return array list of [ fallback, fallback_set, sizes, width, set (delivered candidates), via, marker ]
 	 */
@@ -855,20 +855,24 @@ class Plakette_Image_Delivery {
 			if ( '' === $url ) {
 				continue;
 			}
-			// A download of its own, in one size for every screen – even when the same file is also an <img>.
-			$set   = array( array( 'url' => $url, 'w' => null, 'x' => 1.0 ) );
-			$out[] = array(
-				'fallback'     => $url,
-				'fallback_set' => $set,
-				'sizes'        => '',
-				'img_sizes'    => '',
-				'width'        => 0,
-				'set'          => $set,
-				'via'          => 'css',
-				'marker'       => '',
-			);
+			$out[] = self::css_row( $url );
 		}
 		return $out;
+	}
+
+	/** A CSS background: a download of its own, in one size for every screen – even when the same file is also an <img>. */
+	public static function css_row( $url ) {
+		$set = array( array( 'url' => $url, 'w' => null, 'x' => 1.0 ) );
+		return array(
+			'fallback'     => $url,
+			'fallback_set' => $set,
+			'sizes'        => '',
+			'img_sizes'    => '',
+			'width'        => 0,
+			'set'          => $set,
+			'via'          => 'css',
+			'marker'       => '',
+		);
 	}
 
 	/** Addresses of inline backgrounds: style="background(-image): url(…)", several layers included. @return string[] */
@@ -1000,8 +1004,13 @@ class Plakette_Image_Delivery {
 	 * @return array images with mobile/desktop => [ url, format, bytes, how (url|picture|js|server) ], who, attachment
 	 */
 	public static function analyse( $html, $base ) {
+		return self::analyse_rows( self::images( $html, $base ) );
+	}
+
+	/** @param array $images Rows from images() or css_row(). */
+	public static function analyse_rows( array $images ) {
 		$out = array();
-		foreach ( self::images( $html, $base ) as $img ) {
+		foreach ( $images as $img ) {
 			$row = $img;
 			foreach ( self::VIEWPORTS as $vp => $v ) {
 				$url = self::pick( $img['set'], $img['sizes'], $v[0], $v[1], $img['width'] );

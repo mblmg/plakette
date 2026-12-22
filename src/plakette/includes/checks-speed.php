@@ -274,6 +274,8 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		};
 		if ( $ctx->home_ok() ) {
 			$add_rows( Plakette_Image_Delivery::for_context( $ctx ), '' );
+			list( $css_rows, $css_todo ) = Plakette_Css_Images::for_context( $ctx, self::max_delivered() );
+			$add_rows( $css_rows, '' );
 		}
 		$ids   = $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'attachment' AND post_mime_type IN ('image/jpeg','image/png','image/webp') ORDER BY ID DESC LIMIT 2000" );
 		$big   = array();
@@ -442,6 +444,13 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 				_n( '%d großes Original wird nicht ausgeliefert – Besucher bekommen eine kleinere Version%s.', '%d große Originale werden nicht ausgeliefert – Besucher bekommen kleinere Versionen%s.', $covered, 'plakette' ),
 				$covered,
 				$who ? ' (' . sprintf( __( '%s liefert moderne Formate aus', 'plakette' ), implode( ', ', array_keys( $who ) ) ) . ')' : ''
+			);
+		}
+		if ( ! empty( $css_todo ) ) {
+			$notes[] = sprintf(
+				/* translators: %s: file names */
+				_n( 'In den CSS-Dateien deiner Seiten steht ein großes Bild: %s. Ob Besucher es am Handy laden, zeigt nur der Browser: Klicke unter „Messungen“ auf „Ladezeit messen“.', 'In den CSS-Dateien deiner Seiten stehen große Bilder: %s. Ob Besucher sie am Handy laden, zeigt nur der Browser: Klicke unter „Messungen“ auf „Ladezeit messen“.', count( $css_todo ), 'plakette' ),
+				implode( ', ', array_slice( $css_todo, 0, 5 ) ) . ( count( $css_todo ) > 5 ? ' …' : '' )
 			);
 		}
 		if ( $fine ) {

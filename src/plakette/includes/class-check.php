@@ -212,22 +212,26 @@ class Plakette_Context {
 		return isset( $home['facts'] ) ? $home['facts'] : array();
 	}
 
+	/** Ids of up to four recently changed posts/pages: the sample of the audit. */
+	public static function sample_ids() {
+		return get_posts(
+			array(
+				'post_type'      => array( 'post', 'page' ),
+				'post_status'    => 'publish',
+				'posts_per_page' => 4,
+				'orderby'        => 'modified',
+				'fields'         => 'ids',
+				'has_password'   => false,
+				'post__not_in'   => array_filter( array( (int) get_option( 'page_on_front' ) ) ),
+			)
+		);
+	}
+
 	/** Up to four recent posts/pages, crawled like the home page. */
 	public function samples() {
 		if ( null === $this->samples ) {
 			$this->samples = array();
-			$ids           = get_posts(
-				array(
-					'post_type'      => array( 'post', 'page' ),
-					'post_status'    => 'publish',
-					'posts_per_page' => 4,
-					'orderby'        => 'modified',
-					'fields'         => 'ids',
-					'has_password'   => false,
-					'post__not_in'   => array_filter( array( (int) get_option( 'page_on_front' ) ) ),
-				)
-			);
-			foreach ( $ids as $id ) {
+			foreach ( self::sample_ids() as $id ) {
 				$res = Plakette_Crawler::fetch( get_permalink( $id ) );
 				if ( $res['ok'] && $res['status'] < 400 ) {
 					$this->samples[ $id ]     = Plakette_Crawler::analyse( $res['body'], $res['url'] );
