@@ -38,6 +38,7 @@ class Plakette_Admin {
 		if ( 'toplevel_page_' . self::SLUG !== $hook ) {
 			return;
 		}
+		Plakette_Vulns::sync( true ); // report and vulnerability state must not contradict each other
 		$ver = PLAKETTE_VERSION . '-' . filemtime( PLAKETTE_DIR . 'admin/js/admin.js' );
 		wp_enqueue_style( 'plakette-admin', PLAKETTE_URL . 'admin/css/admin.css', array(), $ver );
 		wp_enqueue_script( 'plakette-admin', PLAKETTE_URL . 'admin/js/admin.js', array(), $ver, array( 'in_footer' => true ) );

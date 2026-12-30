@@ -12,8 +12,12 @@
  *
  * Storage (all autoload = no):
  *   plakette_vulns_feed   cache per component: "plugin:slug" | "theme:slug" | "core:6.8.3" => t, v, name, list[]
- *   plakette_vulns        last evaluation: time, checked, total, pending, error, found[key => component]
+ *   plakette_vulns        last evaluation: time, checked, total, pending, error, found[key => component], doubt[], list[]
  *   plakette_vulns_mailed keys "component|vuln" that were already sent by e-mail
+ *   plakette_vulns_history  every finding with start, end and the reason it ended (updated | removed | corrected | doubt)
+ *
+ * Entries without a fix are cross-checked with the official CVE record (cve.org): brand-new entries are sometimes listed as
+ * "unfixed, all versions" for a few hours although the record names the fixed version. Such findings go to "doubt", not "found".
  *
  * The matcher (affects(), fix_version(), compact()) is pure PHP without WordPress – tests/vulns-matcher.php runs it via PHP-WASM.
  */
@@ -33,10 +37,17 @@ class Plakette_Vulns {
 	const DISMISS = 'plakette_vulns_dismissed';
 	const CRON    = 'plakette_vulns_cron';
 	const NEXT    = 'plakette_vulns_next';
+	const HISTORY = 'plakette_vulns_history';
+	const CHECK   = 'security_vulnerabilities';
+	const CVE_API = 'https://cveawg.mitre.org/api/cve/';
 	const TTL     = 72000;  // 20 h: with two runs a day every component is compared at least once a day.
+	const TTL_HOT = 21600;  // 6 h for components with a finding: corrections of the database arrive with the next cron run.
 	const BATCH   = 30;     // components per run
 	const TIMEOUT = 8;      // seconds per request
 	const OPS     = array( 'lt', 'le', 'eq', 'ne', 'gt', 'ge' );
+
+	/** true = refresh() never uses the network (keeps page loads fast, see sync()). */
+	private static $offline = false;
 
 	/* ================================================================== pure matcher (no WordPress) */
 
@@ -186,7 +197,11 @@ class Plakette_Vulns {
 			foreach ( isset( $e['source'] ) && is_array( $e['source'] ) ? $e['source'] : array() as $s ) {
 				if ( ! empty( $s['description'] ) ) {
 					$d     = preg_replace( '/^\[[a-z]{2}\]\s*/', '', trim( html_entity_decode( (string) $s['description'], ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) );
-					$title = preg_match( '/^(.{20,200}?[.!?])(\s|$)/u', $d, $m ) ? $m[1] : ( function_exists( 'mb_substr' ) ? mb_substr( $d, 0, 160 ) : substr( $d, 0, 160 ) );
+					if ( preg_match( '/^(.{20,300}?[.!?])(\s|$)/u', $d, $m ) ) {
+						$title = $m[1];
+					} else {
+						$title = preg_match( '/^(.{20,240})\s/us', $d, $m ) ? $m[1] . ' …' : $d; // never cut inside a word
+					}
 					break;
 				}
 			}
@@ -215,6 +230,52 @@ class Plakette_Vulns {
 			$out['op'] = self::operator( isset( $e['operator'] ) ? $e['operator'] : array() );
 		}
 		return $out;
+	}
+
+	/** Stable id of an entry: the CVE number stays when the database corrects (and re-creates) an entry. */
+	public static function vuln_id( array $v ) {
+		return $v['cves'] ? $v['cves'][0] : $v['u'];
+	}
+
+	/**
+	 * Version that fixes a CVE according to its official record, '' when the record does not clearly say so.
+	 * Only "affected … lessThan X" counts; "through X", wildcards, "n/a" or "affected by default" prove nothing.
+	 * With several ranges or products the highest version is used, so a doubtful case stays an alarm.
+	 */
+	public static function cve_fixed( $record ) {
+		$affected = $record['containers']['cna']['affected'] ?? null;
+		if ( ! is_array( $affected ) || ! $affected || 'PUBLISHED' !== ( $record['cveMetadata']['state'] ?? '' ) ) {
+			return '';
+		}
+		$best = '';
+		foreach ( $affected as $product ) {
+			$versions = is_array( $product ) ? ( $product['versions'] ?? null ) : null;
+			if ( ! is_array( $versions ) || ! $versions || 'affected' === ( $product['defaultStatus'] ?? '' ) ) {
+				return '';
+			}
+			$ranges = 0;
+			foreach ( $versions as $v ) {
+				$status = is_array( $v ) ? ( $v['status'] ?? '' ) : '';
+				if ( 'unaffected' === $status ) {
+					continue;
+				}
+				$to = is_array( $v ) && is_string( $v['lessThan'] ?? null ) ? trim( $v['lessThan'] ) : '';
+				if ( 'affected' !== $status || ! preg_match( '/^v?\d+(\.\d+)*$/i', $to ) ) {
+					return '';
+				}
+				++$ranges;
+				$best = '' === $best || self::cmp( $to, $best, 'gt' ) ? ltrim( $to, 'vV' ) : $best;
+			}
+			if ( ! $ranges ) {
+				return '';
+			}
+		}
+		return $best;
+	}
+
+	/** The database knows no fix, but the CVE record names a fixed version and the installed one is not older. */
+	public static function doubtful( $version, array $v ) {
+		return ! empty( $v['cve_fixed'] ) && isset( $v['op'] ) && null === self::fix_version( $v['op'] ) && self::cmp( $version, $v['cve_fixed'], 'ge' );
 	}
 
 	public static function source_label( $host ) {
@@ -294,15 +355,38 @@ class Plakette_Vulns {
 	}
 
 	public static function cron() {
-		$before = self::signature();
-		$state  = self::refresh( 45 );
+		$state = self::refresh( 45 );
 		if ( $state['pending'] > 0 && empty( $state['error'] ) && ! wp_next_scheduled( self::NEXT ) ) {
 			wp_schedule_single_event( time() + 5 * MINUTE_IN_SECONDS, self::NEXT );
 		}
-		// Keep the stored audit report in step, so the report and the dashboard show the same.
-		if ( self::signature() !== $before && is_array( get_option( 'plakette_report' ) ) && class_exists( 'Plakette_Auditor' ) ) {
-			Plakette_Auditor::refresh( 'security_vulnerabilities' );
+		self::sync();
+	}
+
+	/**
+	 * Keeps the stored audit report in step with the last comparison, so report, dashboard and tab show the same.
+	 * The check stores the signature it was built from. $offline = without any request (page loads).
+	 *
+	 * @return array|null updated report, null when nothing had to change
+	 */
+	public static function sync( $offline = false ) {
+		$report = get_option( 'plakette_report' );
+		if ( ! self::state() || ! is_array( $report ) || empty( $report['checks'] ) || ! class_exists( 'Plakette_Auditor' ) ) {
+			return null;
 		}
+		foreach ( $report['checks'] as $c ) {
+			if ( self::CHECK === ( $c['id'] ?? '' ) ) {
+				if ( ( $c['signature'] ?? null ) === self::signature( true ) ) {
+					return null;
+				}
+				self::$offline = $offline;
+				try {
+					return Plakette_Auditor::refresh( self::CHECK );
+				} finally {
+					self::$offline = false;
+				}
+			}
+		}
+		return null;
 	}
 
 	/** Loads the admin include files (cron and REST requests do not load them). */
@@ -326,9 +410,19 @@ class Plakette_Vulns {
 	 * Everything installed: key => type, slug, file, name, version, active, offer, package.
 	 * Plugins/themes with an "Update URI" outside wordpress.org are listed in 'external' (same slug ≠ same software).
 	 */
-	public static function components( $refresh_offers = false ) {
+	public static function components( $refresh_offers = false, $since = 0 ) {
 		global $wp_version;
 		self::admin_includes();
+		if ( $refresh_offers && $since ) {
+			// Manual scan: WordPress would answer from its 12-hour cache. Mark the offers as old, but keep them if the request fails.
+			foreach ( array( 'update_plugins', 'update_themes' ) as $name ) {
+				$t = get_site_transient( $name );
+				if ( is_object( $t ) && (int) ( $t->last_checked ?? 0 ) < $since ) {
+					$t->last_checked = 0;
+					set_site_transient( $name, $t );
+				}
+			}
+		}
 		if ( $refresh_offers ) {
 			$stale = fn( $t ) => ! is_object( $t ) || empty( $t->last_checked ) || time() - (int) $t->last_checked > 12 * HOUR_IN_SECONDS;
 			if ( $stale( get_site_transient( 'update_plugins' ) ) ) {
@@ -422,11 +516,11 @@ class Plakette_Vulns {
 	}
 
 	/** Does this cache entry need a new request? */
-	private static function stale( $entry, array $c ) {
+	private static function stale( $entry, array $c, $hot = false, $since = 0 ) {
 		if ( ! is_array( $entry ) || empty( $entry['t'] ) ) {
 			return true;
 		}
-		if ( time() - (int) $entry['t'] > self::TTL ) {
+		if ( (int) $entry['t'] < $since || time() - (int) $entry['t'] > ( $hot ? self::TTL_HOT : self::TTL ) ) {
 			return true;
 		}
 		// Entries older than the then installed version were dropped – a downgrade needs the full list again.
@@ -476,31 +570,66 @@ class Plakette_Vulns {
 		);
 	}
 
+	/** Fixed version from the official CVE record ('' = the record does not say, or it could not be read). */
+	private static function fetch_cve_fixed( $cve ) {
+		$res = wp_remote_get(
+			self::CVE_API . rawurlencode( $cve ),
+			array(
+				'timeout'    => self::TIMEOUT,
+				'user-agent' => 'Plakette/' . ( defined( 'PLAKETTE_VERSION' ) ? PLAKETTE_VERSION : '1' ) . ' (WordPress plugin)',
+				'headers'    => array( 'Accept' => 'application/json' ),
+			)
+		);
+		if ( is_wp_error( $res ) || 200 !== (int) wp_remote_retrieve_response_code( $res ) ) {
+			return ''; // cannot be checked: the finding stays an alarm
+		}
+		$body = json_decode( (string) wp_remote_retrieve_body( $res ), true );
+		return is_array( $body ) ? self::cve_fixed( $body ) : '';
+	}
+
+	/** Cross-checks entries that hit the installed version and have no fix (few – at most 5 requests per component). */
+	private static function cross_check( array $list, $version ) {
+		$left = 5;
+		foreach ( $list as $i => $v ) {
+			if ( $left > 0 && $v['cves'] && null === self::fix_version( $v['op'] ) && self::affects( $version, $v['op'] ) ) {
+				--$left;
+				$fixed = self::fetch_cve_fixed( $v['cves'][0] );
+				if ( '' !== $fixed ) {
+					$list[ $i ]['cve_fixed'] = $fixed;
+				}
+			}
+		}
+		return $list;
+	}
+
 	/**
 	 * Fetches stale components (≤ BATCH, within $budget seconds; 0 = no network) and evaluates everything.
+	 * $since (manual scan): fetch everything that is older than this time again.
 	 *
 	 * @return array state (see option plakette_vulns)
 	 */
-	public static function refresh( $budget = 30, $max = self::BATCH ) {
+	public static function refresh( $budget = 30, $max = self::BATCH, $since = 0 ) {
+		$budget = self::$offline ? 0 : $budget;
 		if ( function_exists( 'set_time_limit' ) && $budget > 20 ) {
 			@set_time_limit( 60 + (int) $budget ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
-		list( $comps, $ext ) = self::components( $budget > 0 );
+		list( $comps, $ext ) = self::components( $budget > 0, $since );
 		$feed  = get_option( self::FEED, array() );
 		$feed  = is_array( $feed ) ? $feed : array();
 		$prev  = self::state();
 		$error = '';
 		$todo  = array();
 		foreach ( $comps as $key => $c ) {
-			$fk = self::feed_key( $c );
-			if ( self::stale( isset( $feed[ $fk ] ) ? $feed[ $fk ] : null, $c ) ) {
-				$todo[ $fk ] = array( $c, $c['version'] );
+			$fk  = self::feed_key( $c );
+			$hot = isset( $prev['found'][ $key ] ) || isset( $prev['doubt'][ $key ] );
+			if ( self::stale( isset( $feed[ $fk ] ) ? $feed[ $fk ] : null, $c, $hot, $since ) ) {
+				$todo[ $fk ] = array( $c, $c['version'], $key );
 			}
 			// Core: also the offered versions, to know which update fixes what.
 			foreach ( 'core' === $c['type'] ? $c['offers'] : array() as $ov ) {
 				$ok = self::feed_key( $c, $ov );
-				if ( self::stale( isset( $feed[ $ok ] ) ? $feed[ $ok ] : null, $c ) ) {
-					$todo[ $ok ] = array( $c, $ov );
+				if ( self::stale( isset( $feed[ $ok ] ) ? $feed[ $ok ] : null, $c, false, $since ) ) {
+					$todo[ $ok ] = array( $c, $ov, '' );
 				}
 			}
 		}
@@ -514,7 +643,7 @@ class Plakette_Vulns {
 				if ( $done >= $max || microtime( true ) - $start > $budget || $fails >= 2 ) {
 					break;
 				}
-				list( $c, $version ) = $job;
+				list( $c, $version, $key ) = $job;
 				$res = self::fetch( $c['type'], 'core' === $c['type'] ? $version : $c['slug'] );
 				if ( is_wp_error( $res ) ) {
 					++$fails;
@@ -523,9 +652,26 @@ class Plakette_Vulns {
 				}
 				$fails = 0;
 				++$done;
+				$known = $prev['found'][ $key ]['vulns'] ?? array();
+				if ( $known && ! $res['list'] && empty( $feed[ $fk ]['empty'] ) && isset( $feed[ $fk ]['list'] ) ) {
+					// Everything gone at once looks like a hiccup of the database: believe it only the second time.
+					$feed[ $fk ]['empty'] = true;
+					$feed[ $fk ]['t']     = time();
+					unset( $todo[ $fk ] );
+					continue;
+				}
 				if ( 'core' !== $c['type'] ) {
+					// Remember the corrected fix version of entries that no longer apply (for the history).
+					$known = array_map( array( __CLASS__, 'vuln_id' ), $known );
+					foreach ( $known ? $res['list'] : array() as $v ) {
+						$fix = self::fix_version( $v['op'] );
+						if ( $fix && $fix['exact'] && in_array( self::vuln_id( $v ), $known, true ) && ! self::affects( $version, $v['op'] ) ) {
+							$res['fixed'][ self::vuln_id( $v ) ] = $fix['version'];
+						}
+					}
 					// Only entries that can affect the installed or a newer version are kept (keeps the option small).
 					$res['list'] = array_values( array_filter( $res['list'], fn( $v ) => null === $v['op']['max_version'] || ! self::cmp( $c['version'], $v['op']['max_version'], 'gt' ) ) );
+					$res['list'] = self::cross_check( $res['list'], $version );
 				}
 				$feed[ $fk ] = array( 't' => time(), 'v' => $version ) + $res;
 				unset( $todo[ $fk ] );
@@ -545,18 +691,23 @@ class Plakette_Vulns {
 		}
 		$state = self::evaluate( $comps, $feed );
 		$state['external'] = $ext;
+		$state['left']     = count( $todo );
 		$state['time']     = $error && $prev ? (int) $prev['time'] : time();
 		$state['error']    = $error;
 		$state['error_at'] = $error ? time() : 0;
 		$state['ok_at']    = $done ? time() : ( $prev && ! empty( $prev['ok_at'] ) ? (int) $prev['ok_at'] : 0 );
 		update_option( self::OPTION, $state, false );
+		$cleared = self::remember( $state, $feed, $comps );
 		self::mail( $state );
+		self::mail_cleared( $cleared );
 		return $state;
 	}
 
 	/** Matches all components against the cached feed. */
 	public static function evaluate( array $comps, array $feed ) {
 		$found   = array();
+		$doubt   = array();
+		$all     = array();
 		$checked = 0;
 		$pending = 0;
 		$oldest  = 0;
@@ -564,8 +715,10 @@ class Plakette_Vulns {
 			$entry = isset( $feed[ self::feed_key( $c ) ] ) ? $feed[ self::feed_key( $c ) ] : null;
 			if ( ! is_array( $entry ) || ! isset( $entry['list'] ) || ( 'core' !== $c['type'] && isset( $entry['v'] ) && self::cmp( $c['version'], $entry['v'], 'lt' ) ) ) {
 				++$pending;
+				$all[ $key ] = array( $c['name'], $c['version'], $c['type'], $c['active'], 'pending', 0 );
 				continue;
 			}
+			$all[ $key ] = array( $c['name'], $c['version'], $c['type'], $c['active'], 'ok', (int) $entry['t'] );
 			++$checked;
 			$oldest = $oldest ? min( $oldest, (int) $entry['t'] ) : (int) $entry['t'];
 			if ( 'core' === $c['type'] ) {
@@ -573,11 +726,18 @@ class Plakette_Vulns {
 				$res     = self::decide_core( $matched, $c, $feed );
 			} else {
 				$matched = array_values( array_filter( $entry['list'], fn( $v ) => self::affects( $c['version'], $v['op'] ) ) );
-				$res     = $matched ? self::decide( $matched, $c['offer'], $c['package'] ) : null;
+				$unsure  = array_values( array_filter( $matched, fn( $v ) => self::doubtful( $c['version'], $v ) ) );
+				if ( $unsure ) {
+					$doubt[ $key ]  = array( 'name' => $c['name'], 'version' => $c['version'], 'vulns' => $unsure );
+					$all[ $key ][4] = 'doubt';
+					$matched        = array_values( array_filter( $matched, fn( $v ) => ! self::doubtful( $c['version'], $v ) ) );
+				}
+				$res = $matched ? self::decide( $matched, $c['offer'], $c['package'] ) : null;
 			}
 			if ( ! $matched ) {
 				continue;
 			}
+			$all[ $key ][4] = 'found';
 			usort( $matched, fn( $a, $b ) => ( $b['score'] ?? -1 ) <=> ( $a['score'] ?? -1 ) );
 			$found[ $key ] = array(
 				'key'     => $key,
@@ -605,6 +765,8 @@ class Plakette_Vulns {
 			'pending' => $pending,
 			'oldest'  => $oldest,
 			'found'   => $found,
+			'doubt'   => $doubt,
+			'list'    => $all,
 		);
 	}
 
@@ -637,13 +799,180 @@ class Plakette_Vulns {
 	}
 
 	/** Changes whenever the set of (component, version, vulnerability) changes. */
-	public static function signature() {
+	public static function signature( $with_doubt = false ) {
 		$parts = array();
 		foreach ( self::found() as $key => $f ) {
 			$parts[] = $key . '@' . $f['version'] . ':' . implode( ',', array_column( $f['vulns'], 'u' ) );
 		}
+		if ( $with_doubt ) {
+			foreach ( (array) ( self::state()['doubt'] ?? array() ) as $key => $f ) {
+				$parts[] = 'doubt:' . $key . '@' . $f['version'] . ':' . implode( ',', array_column( $f['vulns'], 'u' ) );
+			}
+		}
 		sort( $parts );
 		return $parts ? md5( implode( '|', $parts ) ) : '';
+	}
+
+	/* ================================================================== history */
+
+	/** @return array[] id => key, name, version, ids, title, url, sev, start, end (0 = open), reason, fixed, mailed */
+	public static function history() {
+		$h = get_option( self::HISTORY, array() );
+		return is_array( $h ) ? $h : array();
+	}
+
+	/**
+	 * Updates the history from a new state. A finding never just disappears: it ends with a reason.
+	 *
+	 * @return array[] entries that ended now although the same version is still installed (database corrected)
+	 */
+	private static function remember( array $state, array $feed, array $comps ) {
+		$old     = self::history();
+		$h       = $old;
+		$mailed  = (array) get_option( self::MAILED, array() );
+		$open    = array();
+		$cleared = array();
+		foreach ( $state['found'] as $key => $f ) {
+			foreach ( $f['vulns'] as $v ) {
+				$id          = $key . '@' . $f['version'] . '|' . self::vuln_id( $v );
+				$open[ $id ] = true;
+				if ( ! isset( $h[ $id ] ) || $h[ $id ]['end'] ) {
+					$h[ $id ] = array(
+						'key'     => $key,
+						'name'    => $f['name'],
+						'version' => $f['version'],
+						'ids'     => self::vuln_ids( $v ),
+						'title'   => $v['title'],
+						'url'     => self::vuln_url( $v ),
+						'start'   => time(),
+						'end'     => 0,
+						'reason'  => '',
+						'fixed'   => '',
+						// Found by a version before 1.14 that already sent the e-mail.
+						'mailed'  => isset( $mailed[ $key . '@' . $f['version'] . '|' . $v['u'] ] ),
+					);
+				}
+			}
+		}
+		foreach ( $h as $id => $e ) {
+			if ( $e['end'] || isset( $open[ $id ] ) ) {
+				continue;
+			}
+			$key = $e['key'];
+			if ( ! isset( $comps[ $key ] ) ) {
+				$e['reason'] = 'removed';
+			} elseif ( $comps[ $key ]['version'] !== $e['version'] ) {
+				$e['reason'] = 'updated';
+				$e['fixed']  = $comps[ $key ]['version'];
+			} elseif ( 'pending' === ( $state['list'][ $key ][4] ?? 'pending' ) ) {
+				continue; // no data right now – says nothing about the finding
+			} else {
+				$vid         = substr( $id, strrpos( $id, '|' ) + 1 );
+				$e['reason'] = 'corrected';
+				$e['fixed']  = $feed[ self::feed_key( $comps[ $key ] ) ]['fixed'][ $vid ] ?? '';
+				foreach ( $state['doubt'][ $key ]['vulns'] ?? array() as $v ) {
+					if ( self::vuln_id( $v ) === $vid ) {
+						$e['reason'] = 'doubt';
+						$e['fixed']  = $v['cve_fixed'];
+					}
+				}
+				$cleared[] = $e;
+			}
+			$e['end'] = time();
+			$h[ $id ] = $e;
+		}
+		if ( count( $h ) > 60 ) { // open ones first, then the latest
+			uasort( $h, fn( $a, $b ) => ( $b['end'] ? $b['end'] : PHP_INT_MAX ) <=> ( $a['end'] ? $a['end'] : PHP_INT_MAX ) );
+			$h = array_slice( $h, 0, max( 60, count( $open ) ), true );
+		}
+		if ( $h !== $old ) {
+			update_option( self::HISTORY, $h, false );
+		}
+		return $cleared;
+	}
+
+	/** Why a finding ended, in one sentence. */
+	public static function end_text( array $e ) {
+		switch ( $e['reason'] ) {
+			case 'updated':
+				return sprintf( __( 'Version gewechselt: Installiert ist jetzt %s, die Lücke betrifft dich nicht mehr.', 'plakette' ), $e['fixed'] );
+			case 'removed':
+				return __( 'Nicht mehr installiert.', 'plakette' );
+			case 'doubt':
+				return sprintf( __( 'Entwarnung: Laut offiziellem CVE-Eintrag ist die Lücke seit Version %1$s geschlossen. Du hast %2$s.', 'plakette' ), $e['fixed'], $e['version'] );
+			default:
+				return '' !== $e['fixed']
+					? sprintf( __( 'Entwarnung: Die Datenbank hat ihren Eintrag korrigiert. Die Lücke ist seit Version %1$s geschlossen, du hast %2$s.', 'plakette' ), $e['fixed'], $e['version'] )
+					: sprintf( __( 'Entwarnung: Die Datenbank führt die Lücke nicht mehr für deine Version %s.', 'plakette' ), $e['version'] );
+		}
+	}
+
+	/** Everything the tab „Sicherheitslücken“ shows (texts ready to print, escaped in admin.js). */
+	public static function ui() {
+		$s = self::state();
+		if ( ! $s ) {
+			return null;
+		}
+		$vuln  = fn( $v ) => array(
+			'ids'   => self::vuln_ids( $v ),
+			'url'   => self::vuln_url( $v ),
+			'title' => $v['title'],
+			'line'  => self::vuln_line( $v, false ),
+			'fixed' => $v['cve_fixed'] ?? '',
+		);
+		$found = array();
+		foreach ( $s['found'] as $key => $f ) {
+			$found[] = array(
+				'id'      => $key,
+				'name'    => $f['name'],
+				'version' => $f['version'],
+				'type'    => self::type_label( $f ),
+				'sev'     => $f['sev'],
+				'sevText' => self::sev_label( $f['sev'] ),
+				'advice'  => self::advice( $f ),
+				'vulns'   => array_map( $vuln, $f['vulns'] ),
+			);
+		}
+		$doubt = array();
+		foreach ( (array) ( $s['doubt'] ?? array() ) as $f ) {
+			$doubt[] = array( 'name' => $f['name'], 'version' => $f['version'], 'vulns' => array_map( $vuln, $f['vulns'] ) );
+		}
+		$list = array();
+		foreach ( (array) ( $s['list'] ?? array() ) as $c ) {
+			$list[] = array(
+				'name'    => $c[0],
+				'version' => $c[1],
+				'type'    => self::type_label( array( 'type' => $c[2], 'active' => $c[3] ) ),
+				'status'  => $c[4],
+				'time'    => $c[5],
+			);
+		}
+		$rank = array( 'found' => 0, 'doubt' => 1, 'pending' => 2, 'ok' => 3 );
+		usort( $list, fn( $a, $b ) => array( $rank[ $a['status'] ], strtolower( $a['name'] ) ) <=> array( $rank[ $b['status'] ], strtolower( $b['name'] ) ) );
+		$ended = array_filter( self::history(), fn( $e ) => (bool) $e['end'] );
+		usort( $ended, fn( $a, $b ) => $b['end'] <=> $a['end'] );
+		return array(
+			'time'     => (int) ( $s['oldest'] ? $s['oldest'] : $s['time'] ),
+			'checked'  => (int) $s['checked'],
+			'total'    => (int) $s['total'],
+			'pending'  => (int) $s['pending'],
+			'error'    => (string) $s['error'],
+			'external' => array_values( (array) ( $s['external'] ?? array() ) ),
+			'found'    => $found,
+			'doubt'    => $doubt,
+			'list'     => $list,
+			'history'  => array_map(
+				fn( $e ) => array(
+					'name'    => $e['name'] . ' ' . $e['version'],
+					'ids'     => $e['ids'],
+					'url'     => $e['url'],
+					'start'   => (int) $e['start'],
+					'end'     => (int) $e['end'],
+					'text'    => self::end_text( $e ),
+				),
+				array_slice( $ended, 0, 20 )
+			),
+		);
 	}
 
 	/* ================================================================== texts */
@@ -686,11 +1015,11 @@ class Plakette_Vulns {
 	}
 
 	/** One line about a vulnerability: "CVE-… (kritisch, CVSS 9.8): Titel – behoben in 5.3.2". */
-	public static function vuln_line( array $v ) {
+	public static function vuln_line( array $v, $with_id = true ) {
 		$sev = $v['score'] !== null ? sprintf( '%s, CVSS %s', self::sev_label( $v['sev'] ), number_format_i18n( (float) $v['score'], 1 ) ) : self::sev_label( '' );
 		$fix = isset( $v['op'] ) ? self::fix_version( $v['op'] ) : null;
 		$fix = isset( $v['op'] ) ? ( null === $fix ? __( 'noch kein Update', 'plakette' ) : ( $fix['exact'] ? sprintf( __( 'behoben in %s', 'plakette' ), $fix['version'] ) : sprintf( __( 'behoben nach %s', 'plakette' ), $fix['version'] ) ) ) : '';
-		return sprintf( '%1$s (%2$s)%3$s: %4$s%5$s', self::vuln_ids( $v ), $sev, ! empty( $v['kev'] ) ? ' – ' . __( 'wird nachweislich ausgenutzt', 'plakette' ) : '', $v['title'], $fix ? ' – ' . $fix : '' );
+		return sprintf( $with_id ? '%1$s (%2$s)%3$s: %4$s%5$s' : '%2$s%3$s: %4$s%5$s', self::vuln_ids( $v ), $sev, ! empty( $v['kev'] ) ? ' – ' . __( 'wird nachweislich ausgenutzt', 'plakette' ) : '', $v['title'], $fix ? ' – ' . $fix : '' );
 	}
 
 	/** What the owner should do, in one sentence. */
@@ -732,9 +1061,10 @@ class Plakette_Vulns {
 		$new    = array();
 		foreach ( $state['found'] as $key => $f ) {
 			foreach ( $f['vulns'] as $v ) {
-				$id         = $key . '@' . $f['version'] . '|' . $v['u'];
+				$id         = $key . '@' . $f['version'] . '|' . self::vuln_id( $v );
+				$old        = $key . '@' . $f['version'] . '|' . $v['u']; // before 1.14
 				$now[ $id ] = true;
-				if ( ! is_array( $mailed ) || ! isset( $mailed[ $id ] ) ) {
+				if ( ! is_array( $mailed ) || ! ( isset( $mailed[ $id ] ) || isset( $mailed[ $old ] ) ) ) {
 					$new[ $key ] = $f;
 				}
 			}
@@ -752,7 +1082,9 @@ class Plakette_Vulns {
 		}
 		$site  = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
 		$lines = array();
+		$nofix = false;
 		foreach ( $new as $f ) {
+			$nofix = $nofix || 'nofix' === $f['action'];
 			$lines[] = sprintf( '• %1$s %2$s (%3$s)', $f['name'], $f['version'], self::type_label( $f ) );
 			foreach ( array_slice( $f['vulns'], 0, 5 ) as $v ) {
 				$lines[] = '  – ' . self::vuln_line( $v );
@@ -766,9 +1098,47 @@ class Plakette_Vulns {
 			$lines[] = '  ' . self::advice( $f );
 			$lines[] = '';
 		}
+		if ( $nofix ) {
+			$lines[] = __( 'Ganz neue Meldungen ohne Update werden manchmal noch korrigiert. Plakette gleicht weiter ab und schreibt dir, falls es Entwarnung gibt.', 'plakette' );
+			$lines[] = '';
+		}
 		$subject = sprintf( __( '[%s] Sicherheitslücke in deiner Website gefunden', 'plakette' ), $site );
-		$body    = sprintf( __( "Hallo,\n\nPlakette hat auf %1\$s (%2\$s) Software mit einer öffentlich bekannten Sicherheitslücke gefunden:\n\n%3\$s\nSo gehst du vor: Öffne Plakette und nutze den Knopf beim Punkt „Keine bekannten Sicherheitslücken“:\n%4\$s\n\nAngreifer suchen gezielt nach Websites mit solchen Lücken. Kümmere dich bitte heute darum.\n\nDie Daten stammen aus der freien Datenbank WPVulnerability (wpvulnerability.com), die CVE, Wordfence, WPScan und Patchstack zusammenführt.\nDiese E-Mail kommt nur, wenn eine neue Lücke bekannt wird. Abschalten kannst du sie in Plakette › Einstellungen › Sicherheitslücken.\n\nPlakette", 'plakette' ), $site, home_url( '/' ), implode( "\n", $lines ), admin_url( 'admin.php?page=plakette#plk-row-security_vulnerabilities' ) );
-		wp_mail( $to, $subject, $body );
+		$body    = sprintf( __( "Hallo,\n\nPlakette hat auf %1\$s (%2\$s) Software mit einer öffentlich bekannten Sicherheitslücke gefunden:\n\n%3\$s\nSo gehst du vor: Öffne in Plakette den Reiter „Sicherheitslücken“:\n%4\$s\n\nAngreifer suchen gezielt nach Websites mit solchen Lücken. Kümmere dich bitte heute darum.\n\nDie Daten stammen aus der freien Datenbank WPVulnerability (wpvulnerability.com), die CVE, Wordfence, WPScan und Patchstack zusammenführt.\nDiese E-Mail kommt nur, wenn eine neue Lücke bekannt wird. Abschalten kannst du sie in Plakette › Einstellungen › Sicherheitslücken.\n\nPlakette", 'plakette' ), $site, home_url( '/' ), implode( "\n", $lines ), self::tab_url() );
+		if ( wp_mail( $to, $subject, $body ) ) {
+			$h = self::history();
+			foreach ( array_keys( $now ) as $id ) {
+				if ( isset( $h[ $id ] ) && isset( $new[ $h[ $id ]['key'] ] ) ) {
+					$h[ $id ]['mailed'] = true;
+				}
+			}
+			update_option( self::HISTORY, $h, false );
+		}
+	}
+
+	/** All-clear for findings that were reported by e-mail and turned out not to apply (nothing was changed on the site). */
+	private static function mail_cleared( array $cleared ) {
+		$cleared = array_filter( $cleared, fn( $e ) => ! empty( $e['mailed'] ) );
+		$to      = get_option( 'admin_email' );
+		if ( ! $cleared || ! class_exists( 'Plakette_Settings' ) || ! Plakette_Settings::get( 'vulns', 'mail' ) || ! is_email( $to ) ) {
+			return;
+		}
+		$site  = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$lines = array();
+		foreach ( $cleared as $e ) {
+			$lines[] = sprintf( '• %1$s %2$s, %3$s', $e['name'], $e['version'], $e['ids'] );
+			$lines[] = '  ' . self::end_text( $e );
+			$lines[] = '  ' . $e['url'];
+			$lines[] = '';
+		}
+		wp_mail(
+			$to,
+			sprintf( __( '[%s] Entwarnung: gemeldete Sicherheitslücke betrifft dich nicht', 'plakette' ), $site ),
+			sprintf( __( "Hallo,\n\nPlakette hatte dir für %1\$s (%2\$s) eine Sicherheitslücke gemeldet. Nach neuem Stand betrifft sie deine installierte Version nicht:\n\n%3\$s\nDu musst nichts tun. Hast du das Plugin wegen der Warnung abgeschaltet, kannst du es wieder aktivieren.\n\nDen Verlauf findest du in Plakette im Reiter „Sicherheitslücken“:\n%4\$s\n\nPlakette", 'plakette' ), $site, home_url( '/' ), implode( "\n", $lines ), self::tab_url() )
+		);
+	}
+
+	public static function tab_url() {
+		return admin_url( 'admin.php?page=plakette#luecken' );
 	}
 
 	/* ================================================================== settings */
@@ -779,7 +1149,7 @@ class Plakette_Vulns {
 			? sprintf(
 				/* translators: 1: time, 2: source, 3: checked, 4: total, 5: found */
 				__( 'Zuletzt abgeglichen: %1$s mit %2$s – %3$d von %4$d Komponenten, %5$s.', 'plakette' ),
-				esc_html( wp_date( get_option( 'date_format' ) . ' H:i', (int) $s['time'] ) ),
+				esc_html( wp_date( get_option( 'date_format' ) . ' H:i', (int) ( $s['oldest'] ? $s['oldest'] : $s['time'] ) ) ),
 				'<a href="' . esc_url( self::SITE ) . '" target="_blank" rel="noopener">' . esc_html( self::SOURCE ) . '</a>',
 				(int) $s['checked'],
 				(int) $s['total'],
@@ -788,14 +1158,14 @@ class Plakette_Vulns {
 			: esc_html__( 'Noch nicht abgeglichen. Das passiert bei der nächsten Prüfung oder automatisch zweimal am Tag.', 'plakette' );
 		$sections['vulns'] = array(
 			'title'  => __( 'Sicherheitslücken', 'plakette' ),
-			'desc'   => __( 'Plakette gleicht zweimal am Tag WordPress, alle Plugins und Themes mit der freien Datenbank WPVulnerability ab (sie sammelt CVE, Wordfence, WPScan und Patchstack). Dabei wird nur der Name jedes Plugins bzw. Themes und die WordPress-Version abgefragt – nicht die Adresse deiner Website.', 'plakette' ),
+			'desc'   => __( 'Plakette gleicht zweimal am Tag WordPress, alle Plugins und Themes mit der freien Datenbank WPVulnerability ab (sie sammelt CVE, Wordfence, WPScan und Patchstack). Dabei wird nur der Name jedes Plugins bzw. Themes und die WordPress-Version abgefragt – nicht die Adresse deiner Website. Gibt es für eine Lücke noch kein Update, liest Plakette zusätzlich den offiziellen Eintrag bei cve.org.', 'plakette' ),
 			'fields' => array(
 				array(
 					'key'     => 'mail',
 					'label'   => __( 'Bei neuer Lücke eine E-Mail schicken', 'plakette' ),
 					'type'    => 'toggle',
 					'default' => true,
-					'help'    => sprintf( __( 'Geht einmal pro neu bekannter Lücke an die Adresse aus Einstellungen › Allgemein (%s).', 'plakette' ), get_option( 'admin_email' ) ),
+					'help'    => sprintf( __( 'Geht einmal pro neu bekannter Lücke (und bei Entwarnung) an die Adresse aus Einstellungen › Allgemein (%s).', 'plakette' ), get_option( 'admin_email' ) ),
 				),
 				array(
 					'key'   => 'status',

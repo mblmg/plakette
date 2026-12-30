@@ -27,12 +27,16 @@
 		measuring: false,
 		forms: {}, // scope ('check:<id>' | 'set:<section>') → { key: value }
 		openSettings: new Set(),
-		view: 'bericht', // bericht | messungen | statistik | protokoll | einstellungen
+		view: 'bericht', // bericht | luecken | messungen | statistik | protokoll | einstellungen
 		logAll: false,
+		scan: '', // progress text of a running vulnerability scan
+		scanError: '',
+		showComponents: false,
 	};
 
 	const VIEWS = [
 		[ 'bericht', 'Mängel' ],
+		[ 'luecken', 'Sicherheitslücken' ],
 		[ 'messungen', 'Messungen' ],
 		[ 'statistik', 'Statistik' ],
 		[ 'protokoll', 'Protokoll' ],
@@ -93,7 +97,7 @@
 	}
 
 	function setState( next ) {
-		[ 'report', 'measure', 'psi', 'log', 'history', 'psiKey', 'areas', 'settings', 'updater', 'probe', 'probeSetup', 'measurePages', 'stats' ].forEach( ( k ) => {
+		[ 'report', 'measure', 'psi', 'log', 'history', 'psiKey', 'areas', 'settings', 'updater', 'probe', 'probeSetup', 'measurePages', 'vulns', 'stats' ].forEach( ( k ) => {
 			if ( next && k in next ) {
 				S[ k ] = next[ k ];
 			}
@@ -274,7 +278,7 @@
 		}
 		const open = checks().filter( ( c ) => c.status === 'fail' || c.status === 'warn' ).length;
 		const runs = ( S.log || [] ).length;
-		const count = { bericht: open, protokoll: runs };
+		const count = { bericht: open, luecken: S.vulns ? S.vulns.found.length : 0, protokoll: runs };
 		const items = VIEWS.filter( ( [ key ] ) => key !== 'statistik' || S.stats ).map( ( [ key, label ] ) => {
 			const n = count[ key ];
 			return `<a class="plk-nav-item" href="#${ key }" data-action="view" data-view="${ key }"${ ui.view === key ? ' aria-current="page"' : '' }>${ label }${ n ? ` <span class="plk-count">${ n }</span>` : '' }</a>`;
@@ -836,6 +840,8 @@
 		let main = '';
 		if ( ! S.report || ui.busy === 'audit' ) {
 			main = ui.view === 'einstellungen' && S.report ? settingsSection() : '';
+		} else if ( ui.view === 'luecken' ) {
+			main = vulnsPanel();
 		} else if ( ui.view === 'messungen' ) {
 			main = instruments() + privacyPanel();
 		} else if ( ui.view === 'statistik' ) {
@@ -849,7 +855,7 @@
 		}
 		if ( ! S.report && ui.busy !== 'audit' ) {
 			// Before the first audit: the settings (company data …) are still reachable.
-			main = `<p class="plk-pre-settings"><button class="plk-btn is-quiet" data-action="view" data-view="${ ui.view === 'einstellungen' ? 'bericht' : 'einstellungen' }">${ ui.view === 'einstellungen' ? 'Einstellungen schließen' : 'Einstellungen öffnen' }</button></p>` + ( ui.view === 'einstellungen' ? settingsSection() : '' );
+			main = `<p class="plk-pre-settings"><button class="plk-btn is-quiet" data-action="view" data-view="${ ui.view === 'einstellungen' ? 'bericht' : 'einstellungen' }">${ ui.view === 'einstellungen' ? 'Einstellungen schließen' : 'Einstellungen öffnen' }</button> <button class="plk-btn is-quiet" data-action="view" data-view="${ ui.view === 'luecken' ? 'bericht' : 'luecken' }">${ ui.view === 'luecken' ? 'Sicherheitslücken schließen' : 'Nur Sicherheitslücken prüfen' }</button></p>` + ( ui.view === 'einstellungen' ? settingsSection() : ui.view === 'luecken' ? vulnsPanel() : '' );
 		}
 		app.innerHTML = header() + nav() + `<div class="plk-view" id="plk-view">${ main }</div>`;
 		let target = focusId ? document.getElementById( focusId ) : null;
@@ -1484,6 +1490,104 @@
 		render();
 	}
 
+	/* ------------------------------------------------------------ Sicherheitslücken */
+
+	const VULN_CHECK = 'security_vulnerabilities';
+
+	function vulnsPanel() {
+		const v = S.vulns;
+		const running = ui.busy === 'scan';
+		const nw = '<span class="screen-reader-text"> (neues Fenster)</span>';
+		const link = ( x ) => `<a href="${ esc( x.url ) }" target="_blank" rel="noopener">${ esc( x.ids ) }${ nw }</a>`;
+		let html = `<section class="plk-panel plk-vulns" aria-labelledby="plk-vulns-h">
+			<div class="plk-panel-head"><h2 id="plk-vulns-h">Sicherheitslücken</h2><button class="plk-btn is-primary" data-action="vulns-scan" ${ ui.busy ? 'disabled' : '' }>${ running ? 'Abgleich läuft …' : 'Jetzt abgleichen' }</button></div>
+			<p class="plk-panel-note">Plakette vergleicht WordPress, alle Plugins und Themes mit der freien Datenbank WPVulnerability (CVE, Wordfence, WPScan, Patchstack). Das passiert zweimal am Tag von allein. Der Abgleich ändert nichts an deiner Website.</p>`;
+		if ( running ) {
+			html += `<div class="plk-progress" role="progressbar" aria-label="Abgleich läuft"><span></span></div><p class="plk-progress-text" role="status">${ esc( ui.scan ) }</p>`;
+		}
+		if ( ui.scanError ) {
+			html += `<p class="plk-error" role="alert">${ esc( ui.scanError ) }</p>`;
+		}
+		if ( ! v ) {
+			return html + '<p class="plk-empty">Noch nicht abgeglichen. Klicke auf „Jetzt abgleichen“.</p></section>';
+		}
+		const n = v.found.length;
+		html += `<div class="plk-vstate ${ n ? 'is-bad' : v.pending ? 'is-open' : 'is-good' }"><p><b>${ n ? plural( n, 'Komponente hat eine bekannte Lücke', 'Komponenten haben bekannte Lücken' ) : v.pending ? 'Bisher keine bekannten Lücken' : 'Keine bekannten Lücken' }</b></p>
+			<p>${ v.checked } von ${ plural( v.total, 'Komponente', 'Komponenten' ) } abgeglichen, Stand ${ esc( when( v.time ) ) }.${ v.pending ? ` ${ plural( v.pending, 'fehlt', 'fehlen' ) } noch.` : '' }</p></div>`;
+		if ( v.error && ! ui.scanError ) {
+			html += `<p class="plk-error">Der letzte Abruf ist fehlgeschlagen (${ esc( v.error ) }). Angezeigt wird der letzte bekannte Stand.</p>`;
+		}
+		if ( n ) {
+			html += '<ul class="plk-vlist">' + v.found.map( ( f ) => `<li>
+				<h3>${ esc( f.name ) } ${ esc( f.version ) } <span class="plk-vsev is-${ esc( f.sev || 'unknown' ) }">${ esc( f.sevText ) }</span></h3>
+				<p class="plk-help">${ esc( f.type ) }</p>
+				<p>${ esc( f.advice ) }</p>
+				<ul class="plk-notes">${ f.vulns.map( ( x ) => `<li>${ link( x ) }: ${ esc( x.line ) }</li>` ).join( '' ) }</ul>
+			</li>` ).join( '' ) + '</ul>';
+			const c = byId( VULN_CHECK );
+			if ( c && c.kind === 'items' && fixable( c ) ) {
+				// The list above explains everything – here only what the button does for each entry.
+				const short = { ...c, items: c.items.map( ( it ) => ( { ...it, link: '', sub: it.todo || '' } ) ) };
+				html += `<div class="plk-cleanup"><h3>${ esc( c.fix_label ) }</h3><p>${ esc( c.fix_does ) }</p>${ itemsForm( short, ui.busy ? 'disabled' : '' ) }${ ui.busy === VULN_CHECK ? '<p class="plk-working" role="status">Wird erledigt …</p>' : '' }</div>`;
+			}
+		}
+		if ( v.doubt.length ) {
+			html += `<div class="plk-cleanup"><h3>Widersprüchliche Angaben</h3><p>Die Datenbank kennt hier noch kein Update, der offizielle CVE-Eintrag nennt aber eine Version, die du schon hast. Plakette zählt das nicht als Lücke und prüft weiter.</p>
+				<ul class="plk-notes">${ v.doubt.map( ( f ) => f.vulns.map( ( x ) => `<li>${ esc( f.name ) } ${ esc( f.version ) }, ${ link( x ) }: laut CVE-Eintrag geschlossen seit ${ esc( x.fixed ) }</li>` ).join( '' ) ).join( '' ) }</ul></div>`;
+		}
+		html += `<div class="plk-cleanup"><h3>Verlauf</h3>${ v.history.length
+			? `<ul class="plk-vhist">${ v.history.map( ( h ) => `<li><p><b>${ esc( h.name ) }</b>, ${ link( h ) }</p><p>${ esc( h.text ) }</p><p class="plk-help">Gemeldet am ${ esc( when( h.start ) ) }, beendet am ${ esc( when( h.end ) ) }</p></li>` ).join( '' ) }</ul>`
+			: '<p class="plk-help">Noch keine beendeten Meldungen. Fällt eine gemeldete Lücke weg, steht hier, warum: Update, gelöscht oder von der Datenbank korrigiert.</p>' }</div>`;
+		if ( v.list.length ) {
+			const word = { ok: 'keine bekannte Lücke', found: 'Lücke bekannt', doubt: 'widersprüchlich', pending: 'noch nicht abgeglichen' };
+			html += `<div class="plk-cleanup"><h3 class="plk-group-title"><button class="plk-fold" aria-expanded="${ ui.showComponents }" data-action="show-components">Alles, was abgeglichen wird <span class="plk-count">${ v.list.length }</span></button></h3>${ ui.showComponents
+				? `<ul class="plk-vcomp">${ v.list.map( ( c ) => `<li class="is-${ esc( c.status ) }"><span><b>${ esc( c.name ) }</b> ${ esc( c.version ) }<br><span class="plk-help">${ esc( c.type ) }</span></span><span class="plk-vword">${ word[ c.status ] || '' }</span></li>` ).join( '' ) }</ul>`
+				: '' }</div>`;
+		}
+		if ( v.external.length ) {
+			html += `<p class="plk-help plk-vext">Nicht abgeglichen, weil sie eine eigene Update-Quelle haben und nicht von wordpress.org stammen: ${ esc( v.external.join( ', ' ) ) }.</p>`;
+		}
+		return html + '</section>';
+	}
+
+	/** Asks the database for everything again; the server works in steps so that no request runs too long. */
+	async function vulnsScan() {
+		ui.busy = 'scan';
+		ui.scanError = '';
+		ui.scan = 'Frage die Datenbank ab …';
+		render();
+		try {
+			let since = 0;
+			let last = Infinity;
+			for ( ;; ) {
+				const res = await api( '/vulns-scan', 'POST', { since } );
+				since = res.scan.since;
+				if ( res.scan.error ) {
+					ui.scanError = 'Der Abgleich ist nicht vollständig: Die Datenbank war nicht erreichbar (' + res.scan.error + '). Versuch es in ein paar Minuten noch einmal.';
+				}
+				if ( ! res.scan.left ) {
+					setState( res );
+					delete ui.drafts[ VULN_CHECK ];
+					break;
+				}
+				if ( res.scan.left >= last ) {
+					throw new Error( 'Der Server kommt nicht voran. Versuch es später noch einmal.' );
+				}
+				last = res.scan.left;
+				ui.scan = `Noch ${ plural( last, 'Abfrage', 'Abfragen' ) } …`;
+				updateProgress();
+			}
+			if ( ! ui.scanError && S.vulns ) {
+				const n = S.vulns.found.length;
+				toast( n ? `Abgleich fertig: ${ plural( n, 'Komponente mit bekannter Lücke', 'Komponenten mit bekannten Lücken' ) }.` : 'Abgleich fertig: keine bekannten Lücken.' );
+			}
+		} catch ( e ) {
+			ui.scanError = 'Der Abgleich ist fehlgeschlagen: ' + e.message;
+		}
+		ui.busy = null;
+		render();
+	}
+
 	/* ------------------------------------------------------------ Plakette-Statistik */
 
 	function statsPanel() {
@@ -1560,6 +1664,11 @@
 		} else if ( a === 'view' ) {
 			e.preventDefault && e.preventDefault();
 			setView( t.dataset.view );
+		} else if ( a === 'vulns-scan' ) {
+			vulnsScan();
+		} else if ( a === 'show-components' ) {
+			ui.showComponents = ! ui.showComponents;
+			render();
 		} else if ( a === 'log-all' ) {
 			ui.logAll = true;
 			render();

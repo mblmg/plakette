@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.14.0] - 2026-12-30
+
+### Neu
+- **Eigener Reiter „Sicherheitslücken“ mit eigenem Abgleich.** „Jetzt abgleichen“ fragt die Datenbank sofort für WordPress, alle Plugins
+  und Themes neu ab, ohne die ganze Website zu prüfen. Der Reiter zeigt alle betroffenen Komponenten mit CVE-Nummer und Lösung, den Knopf
+  zum Beheben und eine Liste von allem, was abgeglichen wird. E-Mail, Hinweis und Dashboard führen jetzt dorthin.
+- **Verlauf:** Fällt eine gemeldete Lücke weg, steht im Reiter, warum: Update, gelöscht oder von der Datenbank korrigiert.
+- **Entwarnung per E-Mail**, wenn eine gemeldete Lücke deine Version nach einer Korrektur der Datenbank doch nicht betrifft.
+
+### Behoben
+- **Weniger Fehlalarme bei ganz neuen Meldungen.** Kennt die Datenbank noch kein Update, liest Plakette zusätzlich den offiziellen Eintrag
+  bei cve.org. Nennt er eine Version mit Korrektur, die du schon hast, gibt es keine Warnung, nur einen Hinweis im Reiter.
+- Der Prüfbericht konnte nach einem Plugin-Update vom Stand der Sicherheitslücken abweichen. Beide werden jetzt immer abgeglichen.
+- Betroffene Komponenten werden bei jedem automatischen Lauf neu abgefragt, Korrekturen kommen so schneller an.
+- „Abgeglichen vor …“ nennt jetzt die Zeit der letzten Abfrage, und Beschreibungen brechen nicht mehr mitten im Wort ab.
+
+### Geändert
+- **Plakette braucht jetzt PHP 8.3.** PHP 8.2 bekommt ab 2027 keine Sicherheitsupdates mehr. Websites mit PHP 8.2 behalten 1.13.0 und
+  bekommen neue Versionen erst nach der Umstellung beim Hoster.
+
 ## [1.13.0] - 2026-12-22
 
 ### Neu

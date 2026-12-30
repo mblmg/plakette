@@ -105,5 +105,24 @@ $cve_only = Plakette_Vulns::compact( array( 'uuid' => 'x', 'operator' => array()
 plk_t( 'compact title from CVE description', $cve_only['title'], 'The contact-form-7 plugin before 5.0.4 for WordPress has privilege escalation because of capability_type mishandling in register_post_type.' );
 plk_t( 'compact no score', $cve_only['score'], null );
 
+// cve_fixed(): fixed version from the official CVE record – only when it says so clearly
+$rec = fn( ...$products ) => array( 'cveMetadata' => array( 'state' => 'PUBLISHED' ), 'containers' => array( 'cna' => array( 'affected' => $products ) ) );
+$aff = fn( $versions, $default = 'unaffected' ) => array( 'product' => 'x', 'defaultStatus' => $default, 'versions' => $versions );
+$lt  = fn( $to, $from = '0' ) => array( 'version' => $from, 'status' => 'affected', 'lessThan' => $to, 'versionType' => 'semver' );
+plk_t( 'cve ninja forms', Plakette_Vulns::cve_fixed( $rec( $aff( array( $lt( '3.15.7' ) ) ) ) ), '3.15.7' ); // CVE-2026-154834
+plk_t( 'cve two branches: highest', Plakette_Vulns::cve_fixed( $rec( $aff( array( $lt( '4.0.2', '4.0' ), $lt( '3.1.5', '3.0' ) ) ) ) ), '4.0.2' );
+plk_t( 'cve two products: highest', Plakette_Vulns::cve_fixed( $rec( $aff( array( $lt( '1.2' ) ) ), $aff( array( $lt( '1.10' ) ) ) ) ), '1.10' );
+plk_t( 'cve through X proves nothing', Plakette_Vulns::cve_fixed( $rec( $aff( array( array( 'version' => 'n/a', 'status' => 'affected', 'lessThanOrEqual' => '2.0.23' ) ) ) ) ), '' );
+plk_t( 'cve one unclear product', Plakette_Vulns::cve_fixed( $rec( $aff( array( $lt( '1.2' ) ) ), $aff( array( array( 'version' => '*', 'status' => 'affected' ) ) ) ) ), '' );
+plk_t( 'cve wildcard', Plakette_Vulns::cve_fixed( $rec( $aff( array( $lt( '3.*' ) ) ) ) ), '' );
+plk_t( 'cve default affected', Plakette_Vulns::cve_fixed( $rec( $aff( array( $lt( '3.1' ) ), 'affected' ) ) ), '' );
+plk_t( 'cve empty', Plakette_Vulns::cve_fixed( array() ), '' );
+$open = array( 'op' => Plakette_Vulns::operator( $op( null, null, null, null, '1' ) ), 'cve_fixed' => '3.15.7' );
+plk_t( 'doubtful: newer installed', Plakette_Vulns::doubtful( '3.16.4', $open ), true );
+plk_t( 'doubtful: exactly fixed', Plakette_Vulns::doubtful( '3.15.7', $open ), true );
+plk_t( 'doubtful: older stays an alarm', Plakette_Vulns::doubtful( '3.15.6', $open ), false );
+plk_t( 'doubtful: database knows a fix', Plakette_Vulns::doubtful( '3.16.4', array( 'op' => Plakette_Vulns::operator( $op( null, null, '3.17', 'lt' ) ), 'cve_fixed' => '3.15.7' ) ), false );
+plk_t( 'title never cut inside a word', str_ends_with( Plakette_Vulns::compact( array( 'source' => array( array( 'id' => 'CVE-2026-154834', 'description' => str_repeat( 'unauthenticated ', 40 ) ) ) ) )['title'], ' unauthenticated …' ), true );
+
 echo ( $fail ? "FAILED: $fail of $n\n" : "OK: all $n matcher tests passed\n" );
 exit( $fail ? 1 : 0 );

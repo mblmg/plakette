@@ -30,6 +30,28 @@ class Plakette_Rest {
 		register_rest_route( self::NS, '/settings', $base + array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'save_settings' ) ) );
 		register_rest_route( self::NS, '/ignore', $base + array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'ignore' ) ) );
 		register_rest_route( self::NS, '/update-check', $base + array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'update_check' ) ) );
+		register_rest_route( self::NS, '/vulns-scan', $base + array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'vulns_scan' ) ) );
+	}
+
+	/**
+	 * Manual comparison with the vulnerability database: asks for everything again, in steps. The screen repeats the
+	 * request with the returned "since" until "left" is 0 (many plugins do not fit into one request).
+	 */
+	public static function vulns_scan( WP_REST_Request $request ) {
+		$since = absint( $request->get_param( 'since' ) );
+		$since = $since && $since <= time() && $since > time() - HOUR_IN_SECONDS ? $since : time();
+		$s     = Plakette_Vulns::refresh( 15, Plakette_Vulns::BATCH, $since );
+		$left  = $s['error'] ? 0 : (int) $s['left'];
+		$scan  = array( 'since' => $since, 'left' => $left, 'error' => $s['error'] );
+		if ( $left ) {
+			return rest_ensure_response( array( 'scan' => $scan ) );
+		}
+		// Every scan renews the check (its text names the time of the comparison) – only if there is a report already.
+		$report = get_option( Plakette_Auditor::OPTION );
+		if ( is_array( $report ) && ! empty( $report['checks'] ) ) {
+			$report = Plakette_Auditor::refresh( Plakette_Vulns::CHECK );
+		}
+		return rest_ensure_response( array( 'scan' => $scan ) + self::state( $report ) );
 	}
 
 	public static function save_settings( WP_REST_Request $request ) {
@@ -115,6 +137,7 @@ class Plakette_Rest {
 			'probe'    => get_option( 'plakette_privacy_probe', null ),
 			'probeSetup' => self::probe_setup(),
 			'measurePages' => Plakette_Css_Images::pages(),
+			'vulns'    => Plakette_Vulns::ui(),
 			'stats'    => class_exists( 'Plakette_Stats' ) ? Plakette_Stats::summary() : null,
 		);
 	}

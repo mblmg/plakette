@@ -19,7 +19,7 @@ Weitere Ansichten: [Cookie-Banner](docs/screenshots/cookie-banner.png) · [Zwei-
 
 Per WP-CLI: `wp plugin install https://github.com/mblmg/plakette/releases/latest/download/plakette.zip --activate`
 
-Voraussetzungen: WordPress 6.5 oder neuer, PHP 8.2 oder neuer (ältere Versionen bekommen keine Sicherheitsupdates mehr).
+Voraussetzungen: WordPress 6.5 oder neuer, PHP 8.3 oder neuer (ältere Versionen bekommen keine Sicherheitsupdates mehr).
 
 ## Updates
 Plakette sieht alle 6 Stunden auf GitHub nach neuen Releases. Sie erscheinen unter *Plugins* und werden automatisch
@@ -45,7 +45,7 @@ Außerdem:
   verschickt wird. Danach sagt sie klar, ob ein Cookie-Banner nötig ist und mit welchen Maßnahmen er wegfällt.
   Dazu gehört eine eigene Statistik ohne Cookies als Ersatz für Google Analytics. Ein überflüssiger Banner wird
   erkannt. Wo ein Banner nötig ist, erscheint er nur auf den betroffenen Seiten.
-- **Sicherheitslücken:** täglicher Abgleich von WordPress, Plugins und Themes mit der CVE-Datenbank (WPVulnerability),
+- **Sicherheitslücken:** eigener Reiter mit Abgleich auf Knopfdruck und Verlauf, dazu automatischer Abgleich von WordPress, Plugins und Themes mit der CVE-Datenbank (WPVulnerability),
   mit roter Warnung im Admin-Bereich und E-Mail.
 - **Dashboard-Widget** mit Punktzahl, wichtigsten Mängeln, Sicherheitslücken und Besucherzahlen.
 - **AVIF und WebP** mit Rückfall auf das Original. Bilder, die EWWW, CompressX & Co. schon optimiert ausliefern,
@@ -64,7 +64,7 @@ Die Rechtstexte erzeugt Plakette aus dem, was sie auf der Website findet. Sie er
 Bitte lies sie nach dem Erstellen einmal durch.
 
 ## Getestet
-Testseite mit absichtlich eingebauten Mängeln, echtes WordPress (Playground), PHP 8.2 und 8.4 (`tests/e2e.sh`):
+Testseite mit absichtlich eingebauten Mängeln, echtes WordPress (Playground), PHP 8.3 und 8.5 (`tests/e2e.sh`):
 
 | | vorher | nach „alles beheben“ |
 |---|---|---|
@@ -78,7 +78,7 @@ Testseite mit absichtlich eingebauten Mängeln, echtes WordPress (Playground), P
 - Nach „alles rückgängig“ ist das Prüfergebnis identisch mit dem Ursprung (außer Löschen/Updates). 0 PHP-Warnungen aus dem Plugin.
 - Unabhängige Prüfer: Ein frischer Chromium misst Cookies, Speicher und fremde Server (`tests/consent-probe.mjs`,
   7 Szenarien) sowie Bildformate und Bytes (`tests/image-formats.mjs`: −55 bis −58 %, 0 kaputte Bilder, auch ohne AVIF/WebP-Unterstützung).
-- Der Abgleich der Sicherheitslücken ist mit 59 Fällen getestet (`tests/vulns-matcher.php`) und live gegen bekannte CVEs geprüft.
+- Der Abgleich der Sicherheitslücken ist mit 72 Fällen getestet (`tests/vulns-matcher.php`) und live gegen bekannte CVEs geprüft.
 
 ## Entwickeln und veröffentlichen
 - Aufbau und Konventionen: [`docs/DEVELOPING.md`](docs/DEVELOPING.md)

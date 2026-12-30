@@ -1,7 +1,7 @@
 # Plakette – Aufbau für Entwickler
 
 Plugin-Quelle: `src/plakette/` (Präfix `Plakette_`, Optionen `plakette_*`, CSS `plk-`, Textdomain `plakette`).
-Mindestens **PHP 8.2** (bis 8.5) – nur Versionen mit Sicherheitsupdates: `str_contains`, `match`, Enums, `readonly`-Klassen usw. sind erlaubt. Oberfläche und alle Texte auf **Deutsch, Du-Form, einfach**
+Mindestens **PHP 8.3** (bis 8.5) – nur Versionen mit Sicherheitsupdates: `str_contains`, `match`, Enums, `readonly`-Klassen usw. sind erlaubt. Oberfläche und alle Texte auf **Deutsch, Du-Form, einfach**
 (für Einsteiger: was ist das, warum wichtig). Rechtstexte für Besucher (Impressum, Datenschutzerklärung) in **Sie-Form**.
 
 ## Ablauf
@@ -118,13 +118,24 @@ Test: `wp eval-file tests/image-limit.php`.
 Zwischenspeicher je Kontext immer mit `WeakMap`, nie mit `spl_object_id()`: PHP vergibt die Nummer freigegebener Objekte neu – die
 Neuprüfung nach einem Fix bekam dadurch die Analyse von vorher.
 
+## Sicherheitslücken (`Plakette_Vulns`)
+- **Stand und Bericht:** Der Prüfpunkt speichert `signature` (Befunde + Widersprüche). `sync()` prüft ihn neu, sobald sie nicht mehr zum
+  Stand passt: nach jedem Cron-Lauf, beim Öffnen von Plakette und im Dashboard-Widget (dort `sync( true )`, ohne Netzabfrage).
+- **Neue Meldungen sind manchmal falsch:** WPVulnerability führte CVE-2026-154834 (Ninja Forms) zuerst ohne Update, obwohl der CVE-Eintrag
+  „behoben ab 3.15.7“ nannte. Einträge ohne Update gleicht `cross_check()` deshalb mit cve.org ab (`cve_fixed()`: nur eindeutiges `lessThan`
+  zählt, im Zweifel bleibt der Alarm). Widersprüche stehen in `doubt`, nicht in `found`.
+- **Verlauf** (`plakette_vulns_history`): Ein Befund verschwindet nie ohne Grund (`updated`, `removed`, `corrected`, `doubt`). Bei den letzten
+  beiden geht eine Entwarnung raus, wenn die Lücke vorher gemailt wurde. Eine plötzlich leere Antwort gilt erst beim zweiten Mal.
+- **Abgleich auf Knopfdruck:** REST `/vulns-scan` arbeitet in Schritten; `admin.js › vulnsScan()` wiederholt mit `since`, bis `left` 0 ist.
+- Tests: `php tests/vulns-matcher.php`, `php tests/vulns-live.php`, `wp eval-file tests/vulns-history.php` (HTTP und E-Mails nachgestellt).
+
 ## CDN-Dateien
 `Plakette_Performance::fetch_asset()` lädt bei CSS die Dateien hinter `url()` mit (gleiches CDN oder relativ; Schriften und Bilder,
 `localise_css()`), in `uploads/plakette-vendor/<key>-assets/`. Fehler mit `permanent => true` (4xx, falscher Typ, @import …)
 werden nicht automatisch wiederholt (erst nach 30 Tagen oder auf Knopfdruck); Netzwerkfehler stündlich.
 
 ## Oberfläche
-Ansichten statt einer langen Seite: Mängel · Messungen · Statistik · Protokoll · Einstellungen (`ui.view`, Adresse `#messungen`,
+Ansichten statt einer langen Seite: Mängel · Sicherheitslücken · Messungen · Statistik · Protokoll · Einstellungen (`ui.view`, Adresse `#messungen`, `#luecken`,
 `#einstellungen-<bereich>`, `#plk-row-<id>`). Einstellungs-Bereiche können `badge => [ Text, on|off|warn ]` mitbringen.
 Vor jeder Änderung an der Oberfläche auf 390 px Breite prüfen (kein waagrechtes Scrollen, Knöpfe ≥ 40 px hoch).
 
@@ -186,7 +197,7 @@ fehlen“) prüft, dass es sie gibt und dass sie wirken – der Test muss „kei
 
 ## Testen
 - `tools/lint.sh` – PHP-Syntax aller Dateien (PHP-WASM).
-- `tests/e2e.sh 8.4` bzw. `8.2` – echtes WordPress (Playground): Testseite mit Mängeln anlegen, prüfen, alles beheben,
+- `tests/e2e.sh 8.3` bzw. `8.5` – echtes WordPress (Playground): Testseite mit Mängeln anlegen, prüfen, alles beheben,
   prüfen, alles rückgängig machen, vergleichen. Ergebnisse in `tests/out/`.
   Bekannt und unregelmäßig (seit 30.11.2026, beide PHP-Versionen): Nach dem Rückgängigmachen sind `advanced-cache.php` und die
   Ordner-Schutzdateien manchmal noch zu sehen (Abweichung bei `security_directory_listing` und `speed_page_cache`). Auf einem echten

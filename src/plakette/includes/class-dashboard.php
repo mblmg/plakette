@@ -104,8 +104,9 @@ class Plakette_Dashboard {
 	}
 
 	public static function notice() {
-		if ( ! self::can() ) {
-			return;
+		$screen = get_current_screen();
+		if ( ! self::can() || ( $screen && 'toplevel_page_plakette' === $screen->id ) ) {
+			return; // Plakette's own screen has the tab „Sicherheitslücken“ (and may scan without a page load).
 		}
 		$found = Plakette_Vulns::found();
 		$sig   = Plakette_Vulns::signature();
@@ -126,7 +127,7 @@ class Plakette_Dashboard {
 		if ( $n > 3 ) {
 			echo '<li>' . esc_html( sprintf( __( 'und %d weitere', 'plakette' ), $n - 3 ) ) . '</li>';
 		}
-		echo '</ul><p><a class="button button-primary" href="' . esc_url( self::report_url( 'security_vulnerabilities' ) ) . '">' . esc_html__( 'Jetzt ansehen und beheben', 'plakette' ) . '</a> <a class="button-link" href="' . esc_url( $hide ) . '">' . esc_html__( 'Ausblenden, bis sich etwas ändert', 'plakette' ) . '</a></p></div>';
+		echo '</ul><p><a class="button button-primary" href="' . esc_url( Plakette_Vulns::tab_url() ) . '">' . esc_html__( 'Jetzt ansehen und beheben', 'plakette' ) . '</a> <a class="button-link" href="' . esc_url( $hide ) . '">' . esc_html__( 'Ausblenden, bis sich etwas ändert', 'plakette' ) . '</a></p></div>';
 	}
 
 	public static function dismiss() {
@@ -188,6 +189,7 @@ class Plakette_Dashboard {
 	}
 
 	public static function render() {
+		Plakette_Vulns::sync( true );
 		$report = get_option( Plakette_Auditor::OPTION );
 		$found  = Plakette_Vulns::found();
 		$vstate = Plakette_Vulns::state();
@@ -200,7 +202,7 @@ class Plakette_Dashboard {
 			foreach ( array_slice( $found, 0, 3 ) as $f ) {
 				echo '<li><strong>' . esc_html( $f['name'] . ' ' . $f['version'] ) . '</strong> (' . esc_html( Plakette_Vulns::sev_label( $f['sev'] ) ) . ') – ' . esc_html( Plakette_Vulns::advice( $f ) ) . '</li>';
 			}
-			echo '</ul><p><a class="button button-primary" href="' . esc_url( self::report_url( 'security_vulnerabilities' ) ) . '">' . esc_html__( 'Lücken ansehen und schließen', 'plakette' ) . '</a></p></div>';
+			echo '</ul><p><a class="button button-primary" href="' . esc_url( Plakette_Vulns::tab_url() ) . '">' . esc_html__( 'Lücken ansehen und schließen', 'plakette' ) . '</a></p></div>';
 		}
 
 		if ( ! is_array( $report ) || empty( $report['scores'] ) ) {
@@ -262,9 +264,9 @@ class Plakette_Dashboard {
 		} elseif ( $found ) {
 			echo '<span class="plk-dash-tag is-major">' . esc_html__( 'Achtung', 'plakette' ) . '</span> ' . esc_html( sprintf( _n( '%d Komponente betroffen (siehe oben).', '%d Komponenten betroffen (siehe oben).', count( $found ), 'plakette' ), count( $found ) ) );
 		} else {
-			echo '<span class="plk-dash-tag is-pass">' . esc_html__( 'OK', 'plakette' ) . '</span> ' . esc_html( sprintf( __( 'Keine bekannten Lücken in %1$d Komponenten (abgeglichen %2$s mit WPVulnerability).', 'plakette' ), (int) $state['checked'], Plakette_Vulns::age( $state['time'] ) ) );
+			echo '<span class="plk-dash-tag is-pass">' . esc_html__( 'OK', 'plakette' ) . '</span> ' . esc_html( sprintf( __( 'Keine bekannten Lücken in %1$d Komponenten (abgeglichen %2$s mit WPVulnerability).', 'plakette' ), (int) $state['checked'], Plakette_Vulns::age( $state['oldest'] ? $state['oldest'] : $state['time'] ) ) );
 		}
-		echo '</p>';
+		echo ' <a href="' . esc_url( Plakette_Vulns::tab_url() ) . '">' . esc_html__( 'Details und Verlauf', 'plakette' ) . '</a></p>';
 	}
 
 	/** Page views of the last 7 days from the cookieless statistics module, if it is there and switched on. */

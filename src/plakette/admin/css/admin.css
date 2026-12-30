@@ -1539,3 +1539,60 @@
 .plk-set {
 	scroll-margin-top: 110px;
 }
+
+/* ---------------------------------------------------------------- Sicherheitslücken */
+.plk-vulns .plk-cleanup { max-width: none; }
+.plk-vulns .plk-cleanup h3 { font-size: 18px; margin: 0 0 6px; }
+.plk-vstate {
+	margin: 0 0 18px;
+	padding: 14px 18px;
+	border: 1px solid var(--rule);
+	border-radius: 8px;
+	background: var(--paper);
+}
+.plk-vstate.is-bad { background: var(--major-bg); border-color: var(--major); }
+.plk-vstate.is-good { border-color: var(--pass-fill); }
+.plk-vstate p { margin: 0; }
+.plk-vstate b { font-size: 18px; }
+.plk-vstate.is-bad b { color: var(--major); }
+.plk-vstate.is-good b { color: var(--pass); }
+.plk-vlist,
+.plk-vhist,
+.plk-vcomp { margin: 0; padding: 0; list-style: none; }
+.plk-vlist > li {
+	margin: 0 0 12px;
+	padding: 14px 18px;
+	border: 1px solid var(--rule);
+	border-radius: 8px;
+	overflow-wrap: anywhere;
+}
+.plk-vlist h3 { font-size: 17px; margin: 0; }
+.plk-vlist p { margin: 4px 0; }
+.plk-vsev {
+	display: inline-block;
+	margin-left: 6px;
+	padding: 2px 8px;
+	border: 1px solid currentColor;
+	border-radius: 4px;
+	font: 700 13px/1.3 var(--body);
+	color: var(--note);
+}
+.plk-vsev.is-critical,
+.plk-vsev.is-high { color: var(--major); }
+.plk-vsev.is-medium { color: var(--minor); }
+.plk-vhist li { margin: 0; padding: 10px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.plk-vhist p { margin: 0; }
+.plk-vcomp li {
+	display: flex;
+	gap: 16px;
+	justify-content: space-between;
+	margin: 0;
+	padding: 8px 0;
+	border-top: 1px solid var(--rule);
+	overflow-wrap: anywhere;
+}
+.plk-vword { flex: 0 0 auto; max-width: 45%; text-align: right; font-size: 14px; color: var(--pass); }
+.plk-vcomp .is-found .plk-vword { color: var(--major); font-weight: 700; }
+.plk-vcomp .is-doubt .plk-vword { color: var(--minor); }
+.plk-vcomp .is-pending .plk-vword { color: var(--note); }
+.plk-vext { margin-top: 16px !important; }

@@ -1433,12 +1433,9 @@ class Plakette_Check_Php_Version extends Plakette_Speed_Check {
 	public $kind      = 'letter';
 
 	public function run( Plakette_Context $ctx ) {
-		$letter = $this->letter( __( 'Bitte stellen Sie die PHP-Version meiner Website auf PHP 8.3 oder neuer um. Die aktuelle Version erhält keine Sicherheitsupdates mehr bzw. nur noch für kurze Zeit.', 'plakette' ) );
-		if ( version_compare( PHP_VERSION, '8.2', '<' ) ) {
-			return $this->fail( sprintf( __( 'Deine Website läuft mit PHP %s. Diese Version bekommt keine Sicherheitsupdates mehr.', 'plakette' ), PHP_VERSION ), array( 'letter' => $letter ) );
-		}
+		$letter = $this->letter( __( 'Bitte stellen Sie die PHP-Version meiner Website auf PHP 8.4 oder neuer um. Die aktuelle Version erhält keine Sicherheitsupdates mehr.', 'plakette' ) );
 		if ( version_compare( PHP_VERSION, '8.3', '<' ) ) {
-			return $this->warn( sprintf( __( 'PHP %s bekommt nur noch bis Ende 2026 Sicherheitsupdates.', 'plakette' ), PHP_VERSION ), array( 'letter' => $letter ) );
+			return $this->fail( sprintf( __( 'Deine Website läuft mit PHP %s. Diese Version bekommt keine Sicherheitsupdates mehr.', 'plakette' ), PHP_VERSION ), array( 'letter' => $letter ) );
 		}
 		return $this->pass( sprintf( __( 'PHP %s', 'plakette' ), PHP_VERSION ) );
 	}

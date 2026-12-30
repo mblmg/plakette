@@ -50,11 +50,17 @@ class Plakette_Check_Sec_Vulnerabilities extends Plakette_Check {
 		if ( ! empty( $s['external'] ) ) {
 			$notes[] = sprintf( __( 'Nicht abgeglichen, weil sie nicht von wordpress.org stammen (eigene Update-Quelle): %s.', 'plakette' ), implode( ', ', array_slice( $s['external'], 0, 6 ) ) . ( count( $s['external'] ) > 6 ? ' …' : '' ) );
 		}
+		foreach ( $s['doubt'] as $f ) {
+			foreach ( $f['vulns'] as $v ) {
+				$notes[] = sprintf( __( 'Nicht als Mangel gezählt: %1$s bei %2$s %3$s. Die Datenbank kennt noch kein Update, laut offiziellem CVE-Eintrag ist die Lücke aber seit %4$s geschlossen.', 'plakette' ), Plakette_Vulns::vuln_ids( $v ), $f['name'], $f['version'], $v['cve_fixed'] );
+			}
+		}
+		$sig   = Plakette_Vulns::signature( true ); // see Plakette_Vulns::sync()
 		$stand = wp_date( get_option( 'date_format' ) . ' H:i', (int) ( $s['oldest'] ? $s['oldest'] : $s['time'] ) );
 		if ( ! $s['found'] ) {
 			return $this->pass(
 				sprintf( __( 'Zuletzt abgeglichen: %1$s mit WPVulnerability (CVE-Datenbank) – %2$d Komponenten, keine bekannten Lücken.', 'plakette' ), $stand, $s['checked'] ),
-				array( 'notes' => $notes, 'links' => array( $source ) )
+				array( 'notes' => $notes, 'links' => array( $source ), 'signature' => $sig )
 			);
 		}
 
@@ -91,6 +97,7 @@ class Plakette_Check_Sec_Vulnerabilities extends Plakette_Check {
 					Plakette_Vulns::advice( $f ),
 					$todo
 				),
+				'todo'   => 'update' === $f['action'] ? sprintf( __( 'Update auf %s', 'plakette' ), $f['offer'] ) : ( self::actionable( $f ) ? __( 'Deaktivieren', 'plakette' ) : __( 'Bitte selbst erledigen', 'plakette' ) ),
 				'link'   => Plakette_Vulns::vuln_url( $worst ),
 				'action' => self::actionable( $f ) ? $f['action'] : 'none',
 				'nofix'  => 'update' !== $f['action'],
@@ -115,6 +122,7 @@ class Plakette_Check_Sec_Vulnerabilities extends Plakette_Check {
 		}
 		$detail .= '. ' . sprintf( __( 'Stand: %s, Quelle: WPVulnerability.', 'plakette' ), $stand );
 		$extra = array(
+			'signature' => $sig,
 			'items' => $items,
 			'notes' => array_merge( array_slice( $vnotes, 0, 15 ), count( $vnotes ) > 15 ? array( sprintf( __( '… und %d weitere Zeilen.', 'plakette' ), count( $vnotes ) - 15 ) ) : array(), $notes ),
 			'links' => array_merge( array_slice( array_values( $links ), 0, 8 ), array( $source ) ),
