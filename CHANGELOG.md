@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.15.0] - 2026-12-31
+
+### Neu
+- **Neuer Reiter „Aktive Funktionen“.** Er zeigt alles, was Plakette dauerhaft erledigt: Cookie-Banner, Seiten-Cache, Bildformate, Schutz
+  der Anmeldung und mehr. Zu jeder Funktion stehen dort der Zustand (aktiv, pausiert, gestört), das Datum und der Weg zum Ausschalten.
+  Auch die Einträge in .htaccess und wp-config.php sind aufgeführt, ebenso wichtige Aufgaben, die Plakette gerade nicht übernimmt.
+- **Knopf „Cache leeren“** im selben Reiter, mit Zahl und Alter der gespeicherten Seiten. Von allein leert Plakette den Cache weiterhin
+  nach jeder Korrektur, jedem „Rückgängig“ und jeder Änderung an Inhalten.
+- Plakette leert jetzt auch die Caches von WP Fastest Cache, SiteGround Optimizer, Cache Enabler, Breeze und Hummingbird.
+
+### Behoben
+- **Durchsichtige Bilder bleiben durchsichtig.** Auf manchen Servern verlieren AVIF-Kopien den durchsichtigen Hintergrund, ohne dass der
+  Server einen Fehler meldet. Plakette prüft jetzt jedes erzeugte Bild und verwirft es in diesem Fall. Alte fehlerhafte Kopien von Plakette
+  werden nicht mehr ausgeliefert.
+- PNG-Bilder mit Farbpalette konnten auf manchen Servern durch eine leere WebP-Datei ersetzt werden.
+
 ## [1.14.0] - 2026-12-30
 
 ### Neu

@@ -121,15 +121,18 @@ class Plakette_Modern_Images {
 				continue;
 			}
 			$copy = $path . '.' . $format;
-			if ( self::fresh( $path, $copy ) ) {
+			if ( self::fresh( $path, $copy ) && Plakette_Image_Alpha::kept( $path, $copy ) ) {
 				$sizes[ $format ] = filesize( $copy );
 			} else {
 				$bytes = self::encode( $path, $copy, $format );
 				if ( $bytes ) {
 					$sizes[ $format ]       = $bytes;
 					$out['created'][ $copy ] = $bytes;
-				} elseif ( 'avif' === $format ) {
-					$out['avif_failed'] = true;
+				} else {
+					if ( is_file( $copy ) && ! Plakette_Image_Alpha::kept( $path, $copy ) ) {
+						wp_delete_file( $copy ); // made before 1.15.0 on a server that drops the transparency.
+					}
+					$out['avif_failed'] = $out['avif_failed'] || 'avif' === $format;
 				}
 			}
 			// Keep only what helps: smaller than the original – AVIF also smaller than the WebP copy.
@@ -180,7 +183,8 @@ class Plakette_Modern_Images {
 		$saved = @$editor->save( $tmp, self::MIME[ $format ] ); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- encoder warnings are handled below.
 		remove_filter( 'wp_editor_set_quality', $force, 999 );
 		$file = ! is_wp_error( $saved ) && ! empty( $saved['path'] ) ? $saved['path'] : $tmp;
-		if ( is_wp_error( $saved ) || ! self::valid( $file, $format ) ) {
+		// A copy that lost the transparent background is worse than no copy (Imagick on some servers, see the class).
+		if ( is_wp_error( $saved ) || ! self::valid( $file, $format ) || ! Plakette_Image_Alpha::kept( $path, $file ) ) {
 			if ( is_file( $file ) ) {
 				wp_delete_file( $file );
 			}
@@ -387,7 +391,8 @@ class Plakette_Modern_Images {
 		if ( ! $path || 0 !== strpos( wp_normalize_path( $path ), wp_normalize_path( $up['basedir'] ) ) || ! is_file( $path ) ) {
 			return '';
 		}
-		if ( self::fresh( $path, $path . '.' . $format ) ) {
+		// Copies from before 1.15.0 may lack the transparency of a PNG: only file headers are read here.
+		if ( self::fresh( $path, $path . '.' . $format ) && ( ! Plakette_Image_Alpha::has_channel( $path ) || Plakette_Image_Alpha::has_channel( $path . '.' . $format ) ) ) {
 			$cache[ $key ] = $clean . '.' . $format;
 		}
 		return $cache[ $key ];
@@ -546,7 +551,7 @@ class Plakette_Modern_Images {
 				)
 			) . '</li>';
 			if ( $f['avif'] && $s['avif_failed'] ) {
-				$out .= '<li>' . esc_html( sprintf( __( 'Bei %d Bildgrößen hat der AVIF-Encoder des Servers nichts erzeugt (meist große Bilder) – dort gibt es WebP.', 'plakette' ), $s['avif_failed'] ) ) . '</li>';
+				$out .= '<li>' . esc_html( sprintf( __( 'Bei %d Bildgrößen hat der AVIF-Encoder des Servers nichts erzeugt (meist große Bilder oder solche mit durchsichtigem Hintergrund) – dort gibt es WebP.', 'plakette' ), $s['avif_failed'] ) ) . '</li>';
 			}
 		} else {
 			$out .= '<li>' . esc_html__( 'Plakette selbst hat noch keine Bilder umgewandelt.', 'plakette' ) . '</li>';

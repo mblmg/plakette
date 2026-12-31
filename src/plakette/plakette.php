@@ -3,7 +3,7 @@
  * Plugin Name:       Plakette – Website-Hauptuntersuchung
  * Plugin URI:        https://github.com/mblmg/plakette
  * Description:       Die Hauptuntersuchung für deine WordPress-Website: prüft Datenschutz, Sicherheit, Geschwindigkeit und SEO, erklärt jeden Mangel in einfachen Worten und behebt ihn auf Knopfdruck – jederzeit rückgängig. Aktualisiert sich automatisch aus GitHub.
- * Version:           1.14.0
+ * Version:           1.15.0
  * Requires at least: 6.5
  * Requires PHP:      8.3
  * Author:            i-make.media | Magnus Brühl
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'PLAKETTE_VERSION', '1.14.0' );
+define( 'PLAKETTE_VERSION', '1.15.0' );
 define( 'PLAKETTE_SLUG', 'plakette' );
 define( 'PLAKETTE_REPO', 'mblmg/plakette' );
 define( 'PLAKETTE_FILE', __FILE__ );
@@ -24,7 +24,7 @@ define( 'PLAKETTE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PLAKETTE_URL', plugin_dir_url( __FILE__ ) );
 
 // Core.
-foreach ( array( 'class-log', 'class-env', 'class-settings', 'class-services', 'class-html', 'class-modules', 'class-page-cache', 'class-crawler', 'class-check', 'class-auditor', 'class-rest', 'class-updater', 'class-admin' ) as $plakette_file ) {
+foreach ( array( 'class-log', 'class-env', 'class-settings', 'class-services', 'class-html', 'class-modules', 'class-page-cache', 'class-image-alpha', 'class-crawler', 'class-check', 'class-auditor', 'class-overview', 'class-rest', 'class-updater', 'class-admin' ) as $plakette_file ) {
 	require_once PLAKETTE_DIR . 'includes/' . $plakette_file . '.php';
 }
 // Features (runtime parts that fixes switch on) and checks. Each file registers itself through hooks.

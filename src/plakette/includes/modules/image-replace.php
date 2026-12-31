@@ -48,6 +48,15 @@ class Plakette_Image_Replace {
 		if ( is_wp_error( $saved ) || ! is_file( $target ) ) {
 			return is_wp_error( $saved ) ? $saved : new WP_Error( 'plakette_webp', __( 'WebP-Datei konnte nicht gespeichert werden.', 'plakette' ) );
 		}
+		// GD "saves" a PNG with a colour palette as an empty WebP file and reports success.
+		if ( ! wp_getimagesize( $target ) ) {
+			wp_delete_file( $target );
+			return new WP_Error( 'plakette_webp', __( 'WebP-Datei konnte nicht gespeichert werden.', 'plakette' ) );
+		}
+		if ( ! Plakette_Image_Alpha::kept( $file, $target, true ) ) {
+			wp_delete_file( $target );
+			return new WP_Error( 'plakette_webp', __( 'Der Server kann den durchsichtigen Hintergrund nicht als WebP speichern.', 'plakette' ) );
+		}
 		clearstatcache();
 		$before = (int) filesize( $file );
 		$after  = (int) filesize( $target );

@@ -27,7 +27,7 @@
 		measuring: false,
 		forms: {}, // scope ('check:<id>' | 'set:<section>') → { key: value }
 		openSettings: new Set(),
-		view: 'bericht', // bericht | luecken | messungen | statistik | protokoll | einstellungen
+		view: 'bericht', // bericht | aktiv | luecken | messungen | statistik | protokoll | einstellungen
 		logAll: false,
 		scan: '', // progress text of a running vulnerability scan
 		scanError: '',
@@ -36,6 +36,7 @@
 
 	const VIEWS = [
 		[ 'bericht', 'Mängel' ],
+		[ 'aktiv', 'Aktive Funktionen' ],
 		[ 'luecken', 'Sicherheitslücken' ],
 		[ 'messungen', 'Messungen' ],
 		[ 'statistik', 'Statistik' ],
@@ -97,7 +98,7 @@
 	}
 
 	function setState( next ) {
-		[ 'report', 'measure', 'psi', 'log', 'history', 'psiKey', 'areas', 'settings', 'updater', 'probe', 'probeSetup', 'measurePages', 'vulns', 'stats' ].forEach( ( k ) => {
+		[ 'report', 'measure', 'psi', 'log', 'history', 'psiKey', 'areas', 'settings', 'updater', 'probe', 'probeSetup', 'measurePages', 'vulns', 'stats', 'active' ].forEach( ( k ) => {
 			if ( next && k in next ) {
 				S[ k ] = next[ k ];
 			}
@@ -278,7 +279,7 @@
 		}
 		const open = checks().filter( ( c ) => c.status === 'fail' || c.status === 'warn' ).length;
 		const runs = ( S.log || [] ).length;
-		const count = { bericht: open, luecken: S.vulns ? S.vulns.found.length : 0, protokoll: runs };
+		const count = { bericht: open, luecken: S.vulns ? S.vulns.found.length : 0, protokoll: runs, aktiv: S.active ? S.active.items.length : 0 };
 		const items = VIEWS.filter( ( [ key ] ) => key !== 'statistik' || S.stats ).map( ( [ key, label ] ) => {
 			const n = count[ key ];
 			return `<a class="plk-nav-item" href="#${ key }" data-action="view" data-view="${ key }"${ ui.view === key ? ' aria-current="page"' : '' }>${ label }${ n ? ` <span class="plk-count">${ n }</span>` : '' }</a>`;
@@ -738,7 +739,7 @@
 		} ).join( '' );
 		return `<section class="plk-panel plk-settings" aria-labelledby="plk-set-h">
 			<div class="plk-panel-head"><h2 id="plk-set-h">Einstellungen</h2></div>
-			<p class="plk-panel-note">Was Plakette für deine Website tun soll. Jeder Bereich speichert für sich.</p>
+			<p class="plk-panel-note">Was Plakette für deine Website tun soll. Jeder Bereich speichert für sich.${ S.report ? ' Was gerade läuft und den Knopf „Cache leeren“ findest du unter <button class="plk-link" data-action="view" data-view="aktiv">Aktive Funktionen</button>.' : '' }</p>
 			${ blocks }
 		</section>`;
 	}
@@ -840,6 +841,8 @@
 		let main = '';
 		if ( ! S.report || ui.busy === 'audit' ) {
 			main = ui.view === 'einstellungen' && S.report ? settingsSection() : '';
+		} else if ( ui.view === 'aktiv' ) {
+			main = activePanel();
 		} else if ( ui.view === 'luecken' ) {
 			main = vulnsPanel();
 		} else if ( ui.view === 'messungen' ) {
@@ -1588,6 +1591,60 @@
 		render();
 	}
 
+	/* ------------------------------------------------------------ active features */
+
+	function activePanel() {
+		const A = S.active;
+		if ( ! A ) {
+			return '';
+		}
+		const off = ui.busy ? 'disabled' : '';
+		const c = A.cache;
+		const links = ( x ) => ( x.check && byId( x.check ) ? `<button class="plk-link" data-action="jump" data-id="${ esc( x.check ) }">Zum Prüfpunkt<span class="screen-reader-text"> von ${ esc( x.title ) }</span></button>` : '' )
+			+ ( x.settings ? `<button class="plk-link" data-action="open-settings" data-id="${ esc( x.settings ) }">Einstellungen<span class="screen-reader-text"> zu ${ esc( x.title ) }</span></button>` : '' );
+		const word = { on: [ 'Aktiv', 'on' ], paused: [ 'Pausiert', 'off' ], broken: [ 'Gestört', 'warn' ] };
+		const row = ( x ) => {
+			const w = word[ x.state ] || word.on;
+			const d = x.since ? new Date( x.since.replace( ' ', 'T' ) ) : null;
+			return `<li><div class="plk-act-text"><h4>${ esc( x.title ) } <span class="plk-badge is-${ w[ 1 ] }">${ w[ 0 ] }</span></h4>
+				${ x.text ? `<p>${ esc( x.text ) }</p>` : '' }${ x.note ? `<p class="${ x.state === 'broken' ? 'plk-act-warn' : 'plk-help' }">${ esc( x.note ) }</p>` : '' }
+				<p class="plk-act-links">${ d && ! isNaN( d ) ? `<span class="plk-help">Seit ${ esc( d.toLocaleDateString( 'de-DE', { day: 'numeric', month: 'long', year: 'numeric' } ) ) }</span>` : '' }${ links( x ) }</p></div>
+				${ x.run ? `<button class="plk-btn is-small is-quiet" data-action="undo" data-run="${ esc( x.run ) }" data-check="${ esc( x.runCheck ) }" ${ off }>Rückgängig<span class="screen-reader-text">: ${ esc( x.title ) }</span></button>` : '' }</li>`;
+		};
+		const group = ( title, note, rows ) => ( rows.length ? `<div class="plk-cleanup"><h3>${ title }</h3>${ note ? `<p class="plk-help">${ note }</p>` : '' }<ul class="plk-act">${ rows.map( row ).join( '' ) }</ul></div>` : '' );
+		const by = ( area ) => A.items.filter( ( x ) => x.area === area );
+		const broken = A.items.filter( ( x ) => x.state === 'broken' ).length;
+		const cacheText = c.on
+			? ( c.pages ? `${ plural( c.pages, 'Seite', 'Seiten' ) } gespeichert (${ bytes( c.bytes ) }), die älteste vom ${ esc( when( c.oldest ) ) }.` : 'Gerade leer. Er füllt sich mit den nächsten Besuchen.' )
+			: c.broken ? 'Eingeschaltet, arbeitet aber nicht. Den Grund findest du unten unter „Geschwindigkeit“.' : c.other ? `Plakettes Cache ist aus. Den Cache übernimmt ${ esc( c.other ) }.` : 'Plakettes Cache ist aus.';
+		return `<section class="plk-panel plk-active" aria-labelledby="plk-act-h">
+			<div class="plk-panel-head"><h2 id="plk-act-h">Aktive Funktionen</h2></div>
+			<p class="plk-panel-note">Was Plakette auf deiner Website dauerhaft erledigt. Einmalige Änderungen, zum Beispiel an Texten oder Bildern, stehen im <button class="plk-link" data-action="view" data-view="protokoll">Protokoll</button>.${ broken ? ` <b class="t-minor">${ plural( broken, 'Funktion ist gestört', 'Funktionen sind gestört' ) }.</b>` : '' }</p>
+			<div class="plk-vstate${ c.on ? ' is-good' : '' }"><div class="plk-act-cache"><div><p><b>${ c.on ? 'Seiten-Cache läuft' : c.broken ? 'Seiten-Cache gestört' : 'Seiten-Cache' }</b></p><p>${ cacheText }</p></div>
+				<button class="plk-btn is-primary" data-action="purge" ${ off }>${ ui.busy === 'purge' ? 'Wird geleert …' : 'Cache leeren' }</button></div>
+				<p class="plk-help">${ c.on ? 'Plakette leert ihn von allein: nach jeder Korrektur und jedem „Rückgängig“, wenn du Inhalte, Menüs, das Theme oder Plugins änderst, und jede Seite spätestens nach 10 Stunden. ' : '' }Der Knopf leert auch den Cache bekannter Cache-Plugins. Bilder merkt sich zusätzlich dein Browser. Siehst du nach dem Leeren noch ein altes Bild, lade die Seite mit Strg + F5 neu (Mac: Cmd + Umschalt + R).</p></div>
+			${ Object.keys( areas() ).map( ( k ) => group( esc( areaLabel( k ) ), '', by( k ) ) ).join( '' ) }
+			${ group( 'Im Hintergrund', '', by( 'background' ) ) }
+			${ group( 'Weitere', '', by( 'more' ) ) }
+			${ A.files.length ? `<div class="plk-cleanup"><h3>Einträge in Server-Dateien</h3><p class="plk-help">Diese Zeilen hat Plakette ergänzt. Zurücknehmen kannst du sie im Protokoll.</p><ul class="plk-vcomp">${ A.files.map( ( f ) => `<li><span>${ esc( f.text ) }</span><code>${ esc( f.file ) }</code></li>` ).join( '' ) }</ul></div>` : '' }
+			${ A.others.length ? `<div class="plk-cleanup"><h3>Nicht von Plakette erledigt</h3><ul class="plk-act">${ A.others.map( ( x ) => `<li><div class="plk-act-text"><h4>${ esc( x.title ) }</h4><p>${ esc( x.text ) }</p><p class="plk-act-links">${ links( x ) }</p></div></li>` ).join( '' ) }</ul></div>` : '' }
+		</section>`;
+	}
+
+	async function purgeCache() {
+		ui.busy = 'purge';
+		render();
+		try {
+			const res = await api( '/purge', 'POST', {} );
+			setState( res );
+			toast( res.message );
+		} catch ( e ) {
+			toast( e.message, null, true );
+		}
+		ui.busy = null;
+		render();
+	}
+
 	/* ------------------------------------------------------------ Plakette-Statistik */
 
 	function statsPanel() {
@@ -1664,6 +1721,16 @@
 		} else if ( a === 'view' ) {
 			e.preventDefault && e.preventDefault();
 			setView( t.dataset.view );
+		} else if ( a === 'purge' ) {
+			purgeCache();
+		} else if ( a === 'open-settings' ) {
+			ui.openSettings.add( id );
+			setView( 'einstellungen', { section: id } );
+			const sec = document.getElementById( 'plk-set-' + id );
+			if ( sec ) {
+				sec.scrollIntoView( { block: 'start' } );
+				sec.querySelector( '.plk-fold' ).focus( { preventScroll: true } );
+			}
 		} else if ( a === 'vulns-scan' ) {
 			vulnsScan();
 		} else if ( a === 'show-components' ) {
@@ -1829,7 +1896,7 @@
 	}
 
 	// Links from the dashboard widget / notices: admin.php?page=plakette#plk-row-<id> opens and shows that row;
-	// #messungen, #protokoll, #einstellungen, #einstellungen-<section> open a view (back button works).
+	// #aktiv, #messungen, #protokoll, #einstellungen, #einstellungen-<section> open a view (back button works).
 	function jumpToHash() {
 		const hash = window.location.hash || '';
 		const m = /^#plk-row-([a-z0-9_]+)$/.exec( hash );

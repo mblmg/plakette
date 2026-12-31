@@ -664,7 +664,7 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 			clearstatcache( true, $src );
 			$sb = (int) filesize( $src );
 			foreach ( Plakette_Image_Delivery::modern_copies( $src ) as $copy => $cb ) {
-				if ( $cb < $sb && filemtime( $copy ) >= filemtime( $src ) ) {
+				if ( $cb < $sb && filemtime( $copy ) >= filemtime( $src ) && Plakette_Image_Alpha::kept( $src, $copy ) ) {
 					continue;
 				}
 				$backup = Plakette_Env::backup_dir() . '/images/copies/' . $id . '-' . substr( md5( $copy ), 0, 8 ) . '-' . wp_basename( $copy );
@@ -855,6 +855,10 @@ class Plakette_Check_Large_Images extends Plakette_Speed_Check {
 		if ( $after > $before * 0.9 ) {
 			wp_delete_file( $tmp );
 			return __( 'im eigenen Format nicht kleiner zu bekommen.', 'plakette' );
+		}
+		if ( ! Plakette_Image_Alpha::kept( $file, $tmp, true ) ) {
+			wp_delete_file( $tmp );
+			return __( 'der durchsichtige Hintergrund ginge dabei verloren.', 'plakette' );
 		}
 		$backup = Plakette_Env::backup_dir() . '/images/' . $id . '-' . wp_basename( $file );
 		wp_mkdir_p( dirname( $backup ) );

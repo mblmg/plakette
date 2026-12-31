@@ -1596,3 +1596,34 @@
 .plk-vcomp .is-doubt .plk-vword { color: var(--minor); }
 .plk-vcomp .is-pending .plk-vword { color: var(--note); }
 .plk-vext { margin-top: 16px !important; }
+
+/* ---------------------------------------------------------------- Aktive Funktionen */
+.plk-active .plk-cleanup { max-width: none; }
+.plk-active .plk-cleanup h3 { font-size: 18px; margin: 0 0 6px; }
+.plk-act { margin: 0; padding: 0; list-style: none; }
+.plk-act > li {
+	display: flex;
+	gap: 16px;
+	align-items: flex-start;
+	justify-content: space-between;
+	margin: 0;
+	padding: 12px 0;
+	border-top: 1px solid var(--rule);
+	overflow-wrap: anywhere;
+}
+.plk-act-text { flex: 1; min-width: 0; max-width: 52em; }
+.plk-act h4 { margin: 0; font-size: 16px; }
+.plk-act h4 .plk-badge { margin-left: 6px; white-space: nowrap; }
+.plk-act p { margin: 2px 0 0; }
+.plk-act-warn { color: var(--minor); font-weight: 700; }
+.plk-act-links { display: flex; flex-wrap: wrap; gap: 0 18px; align-items: center; }
+.plk-act-links .plk-link { min-height: 40px; }
+.plk-act > li > .plk-btn { flex: 0 0 auto; min-height: 40px; }
+.plk-act-cache {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 20px;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 8px;
+}

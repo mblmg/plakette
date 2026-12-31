@@ -129,13 +129,25 @@ Neuprüfung nach einem Fix bekam dadurch die Analyse von vorher.
 - **Abgleich auf Knopfdruck:** REST `/vulns-scan` arbeitet in Schritten; `admin.js › vulnsScan()` wiederholt mit `since`, bis `left` 0 ist.
 - Tests: `php tests/vulns-matcher.php`, `php tests/vulns-live.php`, `wp eval-file tests/vulns-history.php` (HTTP und E-Mails nachgestellt).
 
+## Aktive Funktionen (`Plakette_Overview`)
+Reiter mit allem, was Plakette dauerhaft tut. **Jeder neue Modul-Schlüssel braucht einen Eintrag in `catalogue()`** (Bereich, Titel, Wirkung,
+Prüfpunkt, Einstellungs-Bereich); `tests/overview.php` vergleicht mit dem Quelltext. `status()` nennt den echten Zustand: `on`, `paused` (ein
+anderes Plugin erledigt es) oder `broken`. „Rückgängig“ gibt es nur, wenn der jüngste Protokolleintrag das Modul wirklich ausschaltet.
+„Cache leeren“ = REST `/purge` → `Plakette_Page_Cache::purge_all()`. Test: `wp eval-file tests/overview.php`.
+
+## Durchsichtige Bilder (`Plakette_Image_Alpha`)
+Manche Server verlieren beim Schreiben von AVIF die Transparenz und melden trotzdem Erfolg (Imagick mit ImageMagick 6.9.11, WordPress nennt das
+Format „unterstützt“). Deshalb nach **jedem** Schreiben eines Bildes `kept( $quelle, $ergebnis )` fragen; ersetzt die Datei das Original, mit
+Pixelvergleich (`true`). `has_channel()` liest nur den Dateikopf und sperrt beim Ausliefern alte Kopien ohne Transparenz. GD schreibt aus
+Paletten-PNGs leere WebP-Dateien ohne Fehler, deshalb zusätzlich `wp_getimagesize()`. Test: `wp eval-file tests/image-alpha.php`.
+
 ## CDN-Dateien
 `Plakette_Performance::fetch_asset()` lädt bei CSS die Dateien hinter `url()` mit (gleiches CDN oder relativ; Schriften und Bilder,
 `localise_css()`), in `uploads/plakette-vendor/<key>-assets/`. Fehler mit `permanent => true` (4xx, falscher Typ, @import …)
 werden nicht automatisch wiederholt (erst nach 30 Tagen oder auf Knopfdruck); Netzwerkfehler stündlich.
 
 ## Oberfläche
-Ansichten statt einer langen Seite: Mängel · Sicherheitslücken · Messungen · Statistik · Protokoll · Einstellungen (`ui.view`, Adresse `#messungen`, `#luecken`,
+Ansichten statt einer langen Seite: Mängel · Aktive Funktionen · Sicherheitslücken · Messungen · Statistik · Protokoll · Einstellungen (`ui.view`, Adresse `#messungen`, `#aktiv`, `#luecken`,
 `#einstellungen-<bereich>`, `#plk-row-<id>`). Einstellungs-Bereiche können `badge => [ Text, on|off|warn ]` mitbringen.
 Vor jeder Änderung an der Oberfläche auf 390 px Breite prüfen (kein waagrechtes Scrollen, Knöpfe ≥ 40 px hoch).
 

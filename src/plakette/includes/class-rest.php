@@ -30,6 +30,7 @@ class Plakette_Rest {
 		register_rest_route( self::NS, '/settings', $base + array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'save_settings' ) ) );
 		register_rest_route( self::NS, '/ignore', $base + array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'ignore' ) ) );
 		register_rest_route( self::NS, '/update-check', $base + array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'update_check' ) ) );
+		register_rest_route( self::NS, '/purge', $base + array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'purge' ) ) );
 		register_rest_route( self::NS, '/vulns-scan', $base + array( 'methods' => 'POST', 'callback' => array( __CLASS__, 'vulns_scan' ) ) );
 	}
 
@@ -52,6 +53,18 @@ class Plakette_Rest {
 			$report = Plakette_Auditor::refresh( Plakette_Vulns::CHECK );
 		}
 		return rest_ensure_response( array( 'scan' => $scan ) + self::state( $report ) );
+	}
+
+	/** Button „Cache leeren“: our own page cache and those of known cache plugins. */
+	public static function purge() {
+		$start = time();
+		Plakette_Page_Cache::purge_all();
+		clearstatcache();
+		$left = Plakette_Page_Cache::stats();
+		if ( $left['pages'] && $left['oldest'] < $start ) {
+			return new WP_Error( 'plakette_cache', __( 'Der Cache ließ sich nicht vollständig leeren. Prüfe die Schreibrechte des Ordners wp-content/cache/plakette.', 'plakette' ), array( 'status' => 500 ) );
+		}
+		return rest_ensure_response( self::state() + array( 'message' => __( 'Cache geleert. Siehst du noch alte Bilder, lade die Seite mit Strg + F5 neu (Mac: Cmd + Umschalt + R).', 'plakette' ) ) );
 	}
 
 	public static function save_settings( WP_REST_Request $request ) {
@@ -138,6 +151,7 @@ class Plakette_Rest {
 			'probeSetup' => self::probe_setup(),
 			'measurePages' => Plakette_Css_Images::pages(),
 			'vulns'    => Plakette_Vulns::ui(),
+			'active'   => Plakette_Overview::state(),
 			'stats'    => class_exists( 'Plakette_Stats' ) ? Plakette_Stats::summary() : null,
 		);
 	}

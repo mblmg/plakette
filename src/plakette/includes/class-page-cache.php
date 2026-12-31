@@ -85,6 +85,29 @@ class Plakette_Page_Cache {
 		return $html;
 	}
 
+	/** Pages in our own cache: [ pages, bytes, oldest (timestamp or 0) ]. */
+	public static function stats() {
+		$out = array( 'pages' => 0, 'bytes' => 0, 'oldest' => 0 );
+		if ( ! is_dir( self::cache_dir() ) ) {
+			return $out;
+		}
+		try {
+			$files = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( self::cache_dir(), FilesystemIterator::SKIP_DOTS ), RecursiveIteratorIterator::LEAVES_ONLY, RecursiveIteratorIterator::CATCH_GET_CHILD );
+			foreach ( $files as $f ) {
+				if ( 'index.html' !== $f->getFilename() ) {
+					continue;
+				}
+				$t = (int) $f->getMTime();
+				++$out['pages'];
+				$out['bytes'] += (int) $f->getSize();
+				$out['oldest'] = $out['oldest'] ? min( $out['oldest'], $t ) : $t;
+			}
+		} catch ( Throwable $e ) {
+			return $out; // emptied by another request while we were counting.
+		}
+		return $out;
+	}
+
 	/** Empties our own cache and the caches of common cache plugins, so visitors see a change right away. */
 	public static function purge_all() {
 		$dir = self::cache_dir();
@@ -109,7 +132,16 @@ class Plakette_Page_Cache {
 		if ( function_exists( 'w3tc_flush_all' ) ) {
 			w3tc_flush_all();
 		}
+		if ( function_exists( 'wpfc_clear_all_cache' ) ) {
+			wpfc_clear_all_cache();
+		}
+		if ( function_exists( 'sg_cachepress_purge_cache' ) ) {
+			sg_cachepress_purge_cache();
+		}
 		do_action( 'litespeed_purge_all' );
+		do_action( 'cache_enabler_clear_complete_cache' );
+		do_action( 'breeze_clear_all_cache' );
+		do_action( 'wphb_clear_page_cache' );
 		do_action( 'plakette_purge_others' );
 	}
 
